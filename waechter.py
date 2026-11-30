@@ -195,4 +195,8 @@ def main():
 
 
 if __name__ == "__main__":
+    import sys
+    if "--testnachricht" in sys.argv:   # Workflow „Push-Test“: prüft, ob Nachrichten wirklich ankommen
+        ok = senden("🧪 Value Finder: Test", "Der Wächter kann dir Nachrichten schicken. Alles in Ordnung – das war nur ein Test.", prio=3)
+        sys.exit(0 if ok else 1)
     main()

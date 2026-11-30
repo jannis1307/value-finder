@@ -1,0 +1,25 @@
+name: Push-Test
+
+# Schickt eine Test-Nachricht über denselben Weg wie der Wächter (ntfy/Telegram) – zum Prüfen, ob Pushs ankommen.
+# Eigener Workflow, damit er nicht in der Warteschlange des Wächters landet. Nur manuell startbar.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          sparse-checkout: waechter.py
+          sparse-checkout-cone-mode: false
+      - name: Test-Nachricht senden
+        run: python3 waechter.py --testnachricht
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
