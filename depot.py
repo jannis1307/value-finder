@@ -101,6 +101,8 @@ def load(path, default):
 def save(path, obj):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     key = schluessel() if _geheim(path) else None
+    if _geheim(path) and not key:   # ohne Schlüssel nie Klartext in den Zwischenspeicher – lieber gar nicht speichern
+        return
     with open(path, "w", encoding="utf-8") as f:
         if key:
             f.write(verschluesseln(key, obj))

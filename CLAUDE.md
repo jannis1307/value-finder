@@ -120,6 +120,14 @@ altem Kurs. Lösung `kurs_reparatur.py` (von `scanner.lade_kurse` und `depot.dow
 `yf.download(repair=True)` bräuchte scipy+sklearn – nicht genutzt. Prüfen: in `data.json` je Börsenplatz das Feld `datum`.
 Ticker-Fehler aus Wikipedia-Listen: `TICKER_KORREKTUR` / `NICHT_MEHR_GEHANDELT` in scanner.py (dann `UNI_VERSION` erhöhen).
 
+**Fremd-Review (30.11.2026, ChatGPT):** 27 Befunde geprüft, 17 echt und behoben – u. a. Monopol-Marktanteil ohne
+Währungsumrechnung (jetzt `umsatz_eur`; ohne Wechselkurse Rückfall auf Rohwerte), Aufholfaktor hob Abstürzer an,
+RSI 100 bei flachem Kurs, KGV-Chart mit Blick in die Zukunft, Ausschüttungsquote Pence/Pfund, Schlüsselwechsel ohne
+Rücksetzung + falsche Commit-Nachrichten in plus6.js, `depot.save` ohne Schlüssel, Kursreparatur-Grenzfälle,
+Wächter erkennt wartende Läufe/hängendes „weiter“. Als kein Fehler eingestuft: Cache von state/ (privat = verschlüsselt),
+Schlüssel im Gerätespeicher (gewollt, nur Gerät), veraltete Kurse im Score (nur bei Handelsstopp), „fremder“ Folgelauf.
+Regressionstest: `python scanner.py --demo` in einer Kopie vor/nach vergleichen (score, mono, anteil, moat, rsi).
+
 **Vor jedem Push lokal testen:** `node --check web/*.js`, `python -m py_compile *.py`, JSON-Dateien parsen.
 Für UI-Änderungen: Mock-Seite mit Testdaten (data.json, terminal/*.json, f/*.json) lokal per `python3 -m http.server`
 und Playwright laden, Handy-Breite 390 px prüfen (nichts breiter als der Bildschirm, kein „undefined/NaN/null“).

@@ -104,9 +104,20 @@ def main():
             if erstellt and NOW - erstellt > timedelta(minutes=75):   # Wochenende: Kette wartet bis ~55 Min.
                 api(f"/actions/runs/{r['id']}/cancel", "POST")
                 aktionen.append(f"Lauf #{r['run_number']} hing {int((NOW - erstellt).total_seconds() // 60)} Min. in der Warteschlange – abgebrochen")
+            else:
+                scan_aktiv = True   # wartender Lauf kommt gleich dran – nicht zusätzlich neu starten
             continue
         jobs = api(f"/actions/runs/{r['id']}/jobs").get("jobs", [])
         for j in jobs:
+            # „weiter“ wartet höchstens ~60 Min. auf den nächsten Start; hängt er länger, blockiert er die ganze Kette
+            if j["name"] == "weiter" and j["status"] == "in_progress":
+                start = zeit(j.get("started_at"))
+                if start and NOW - start > timedelta(minutes=80):
+                    try:
+                        api(f"/actions/runs/{r['id']}/cancel", "POST")
+                    except Exception:
+                        api(f"/actions/runs/{r['id']}/force-cancel", "POST")
+                    aktionen.append(f"Lauf #{r['run_number']}: Kettenglied „weiter“ hing seit {int((NOW - start).total_seconds() // 60)} Min. – abgebrochen")
             if j["name"] == "scan" and j["status"] == "in_progress":
                 start = zeit(j.get("started_at"))
                 if start and NOW - start > timedelta(minutes=40):

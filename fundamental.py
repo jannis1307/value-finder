@@ -201,7 +201,14 @@ def aus_sec(t, cik, requests):
                     qw.setdefault(e_, v)
         reihen[k] = werte
         quartale[k] = qw
-    reihen["_q"] = quartale
+    # reine Kurzfristkredite stehen nicht in „LongTermDebt“ -> dazurechnen
+    for tag in ("ShortTermBorrowings", "CommercialPaper"):
+        f = facts.get(tag)
+        if f:
+            for j, v in _jahreswerte(f.get("units") or {}, True).items():
+                if j in reihen["schulden"] and v:
+                    reihen["schulden"][j] += v
+            break
     return reihen
 
 
@@ -306,6 +313,15 @@ def aus_yahoo(tk):
                             wert = abs(wert)
                         reihen[k].setdefault(jahr, wert)
                 break
+    # Schulden = langfristige + kurzfristige (Current Debt: fällige Kredite, Commercial Paper) – passt zur SEC-Größe
+    # „LongTermDebt“ (inkl. fälliger Anteile). Fehlt „Long Term Debt“, ist „Total Debt“ schon die Summe.
+    bs = tabellen.get("balance_sheet")
+    if bs is not None and not bs.empty and "Long Term Debt" in bs.index and "Current Debt" in bs.index:
+        for col in bs.columns:
+            lang, kurz = bs.at["Long Term Debt", col], bs.at["Current Debt", col]
+            if not pd.isna(lang) and not pd.isna(kurz):
+                d = pd.Timestamp(col)
+                reihen["schulden"][d.year if d.month > 3 else d.year - 1] = float(lang) + float(kurz)
     return reihen
 
 
@@ -377,11 +393,11 @@ def quartale_aufbereiten(q, dps_q):
     for k, basis in (("bm", "brutto"), ("om", "operativ"), ("nm", "gewinn"), ("fcfm", "fcf")):
         out[k] = [_r(b / u, 4) if b is not None and u else None for b, u in zip(out[basis], out["umsatz"])]
     # Dividende je Aktie: tatsächliche Zahlungen im Quartal (Yahoo)
-    def dq(e):
-        d1 = datetime.fromisoformat(e)
-        d0 = d1 - timedelta(days=91)
+    def dq(i):   # Zahlungen zwischen dem vorigen und diesem Quartalsende (nichts doppelt, nichts fehlt)
+        d1 = datetime.fromisoformat(enden[i])
+        d0 = datetime.fromisoformat(enden[i - 1]) if i > 0 else d1 - timedelta(days=91)
         return sum(v for d, v in dps_q if d0 < d <= d1) or None
-    out["dps"] = [_r(dq(e), 4) for e in enden]
+    out["dps"] = [_r(dq(i), 4) for i in range(len(enden))]
     out["payout_fcf"] = [_r(d / f, 3) if d is not None and f and f > 0 else None for d, f in zip(out["dividenden"], out["fcf"])]
     return out
 
@@ -430,23 +446,34 @@ def aufbereiten(t, reihen, quelle, kurs, dps_yf, waehrung, fin_waehrung=None):
     out["dps_yf"] = [_r(dps_yf[j], 4) for j in dps_jahre]
     out["dps_lfd"] = _r(dps_yf.get(NOW.year), 4)
     out["payout_fcf"] = [_r(d / f, 3) if d is not None and f and f > 0 else None for d, f in zip(out["dividenden"], out["fcf"])]
-    out["payout_eps"] = [_r(d / e, 3) if d is not None and e and e > 0 else None for d, e in
-                         zip([dps_yf.get(j) for j in jahre], out["eps"])]
-    out["kurs"] = kurs[-181:]
-    # KGV-Verlauf: Monatskurs / Gewinn je Aktie des letzten abgeschlossenen Geschäftsjahres
-    # KGV nur, wenn Kurs und Gewinn in derselben Währung stehen (London: Kurs in Pence, Gewinn in Pfund)
+    # Kurs/Dividende (Börsenwährung) und Gewinn (Berichtswährung) nur vergleichen, wenn die Währung passt
+    # (London: Kurs und Dividende in Pence, Gewinn in Pfund -> Faktor 0,01; andere Währung -> gar nicht)
     faktor = 0.01 if waehrung in ("GBp", "GBX") and fin_waehrung in (None, "GBP") else 1.0
     if fin_waehrung and fin_waehrung != waehrung and faktor == 1.0:
         faktor = None
+    out["payout_eps"] = [_r(d * faktor / e, 3) if faktor and d is not None and e and e > 0 else None for d, e in
+                         zip([dps_yf.get(j) for j in jahre], out["eps"])]
+    out["kurs"] = kurs[-181:]
+    # KGV-Verlauf: Monatskurs / Gewinn je Aktie des letzten veröffentlichten Geschäftsjahres
     out["fin_cur"] = fin_waehrung
     eps_j = {j: e for j, e in zip(jahre, out["eps"]) if e} if faktor else {}
     kgv = []
     for m, p in out["kurs"]:
-        y = int(m[:4]) - 1
+        # Jahresgewinn erst ab April des Folgejahres nutzen (dann ist der Geschäftsbericht meist veröffentlicht);
+        # vorher den des Vorvorjahres – sonst „wüsste“ der Chart im Januar schon den Gewinn, der erst im März kommt
+        y = int(m[:4]) - (1 if int(m[5:7]) >= 4 else 2)
         e = eps_j.get(y)
         kgv.append([m, _r(p * faktor / e, 1) if e and e > 0 and p else None])
     out["kgv"] = kgv
     return out
+
+
+def _waehrung_ersatz(t):
+    try:
+        from scanner import waehrung_aus_ticker
+        return waehrung_aus_ticker(t)
+    except Exception:
+        return "EUR" if t.endswith(".DE") else "USD"
 
 
 # ---------------------------------------------------------------- Hauptfunktion
@@ -549,7 +576,7 @@ def run(df, budget_s=50):
                     qroh = q_mischen(split_bereinigen(seed_q[t], sp), yq)
                 else:
                     qroh = yq
-            out = aufbereiten(t, reihen, quelle, kurs, dps, waehrung.get(t) or ("EUR" if t.endswith(".DE") else "USD"),
+            out = aufbereiten(t, reihen, quelle, kurs, dps, waehrung.get(t) or _waehrung_ersatz(t),
                               (kennz.get(t) or {}).get("fin_waehrung"))
             try:
                 out["quartale"] = quartale_aufbereiten(qroh, kurse_dividenden.einzeln)

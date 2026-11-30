@@ -537,7 +537,8 @@ const PLUS6 = (() => {
   async function ghReq(token, method, path, body){ const r = await fetch(API6+path+(method==="GET"?(path.includes("?")?"&":"?")+"ts="+Date.now():""), {method, cache:"no-store", headers:{Accept:"application/vnd.github+json", Authorization:"Bearer "+token}, body: body?JSON.stringify(body):undefined}); let j=null; try{ j = await r.json(); }catch(e){} return {status:r.status, j}; }
   const utf8b64 = s => b64e(new TextEncoder().encode(s));
   async function holen(token, path){ const r = await ghReq(token, "GET", "/contents/"+path); if(r.status!==200) throw new Error(path+": "+r.status); return {sha:r.j.sha, text:new TextDecoder().decode(b64d(r.j.content))}; }
-  async function schreiben(token, path, text, sha, msg){ const r = await ghReq(token, "PUT", "/contents/"+path, {message:msg, content:utf8b64(text), sha}); if(r.status>=300) throw new Error(path+": "+r.status); return r.j.content.sha; }
+  // Commit-Nachricht immer „Depot aktualisiert“ (Sicherheitsregel: die öffentliche Historie verrät nichts) – msg nur fürs Lesen im Code
+  async function schreiben(token, path, text, sha, msg){ const r = await ghReq(token, "PUT", "/contents/"+path, {message:"Depot aktualisiert", content:utf8b64(text), sha}); if(r.status>=300) throw new Error(path+": "+r.status); return r.j.content.sha; }
   const ls = { get:k=>{ try{ const v = localStorage.getItem("vf_"+k); return v==null?null:JSON.parse(v); }catch(e){ return null; } }, set:(k,v)=>{ try{ localStorage.setItem("vf_"+k, JSON.stringify(v)); }catch(e){} } };
 
   function lockBox(){
@@ -609,15 +610,24 @@ const PLUS6 = (() => {
         // Probe: lässt sich alles mit dem neuen Schlüssel wieder öffnen?
         const zNeu = await encK(kNeu, zObj), pNeu = await encK(kNeu, pObj);
         if(JSON.stringify(await decK(kNeu, pNeu)) !== JSON.stringify(pObj)) throw new Error("Probe fehlgeschlagen");
-        await schreiben(tok, "depot/zugang.enc", zNeu, z.sha, "Neuer Schlüssel (Zugang)");
-        P.sha = await schreiben(tok, "depot/portfolio.enc", pNeu, p.sha, "Neuer Schlüssel (Depot)");
+        const zSha = await schreiben(tok, "depot/zugang.enc", zNeu, z.sha, "Neuer Schlüssel (Zugang)");
+        try{ P.sha = await schreiben(tok, "depot/portfolio.enc", pNeu, p.sha, "Neuer Schlüssel (Depot)"); }
+        catch(e2){   // zweite Datei gescheitert -> erste zurücksetzen, sonst passen die beiden Dateien nicht mehr zusammen
+          try{ await schreiben(tok, "depot/zugang.enc", z.text, zSha, "Zurückgesetzt (Zugang)"); }
+          catch(e3){ const f = new Error(`${e2.message}; Zurücksetzen fehlgeschlagen`); f.halb = true; throw f; }
+          throw e2;
+        }
         const warGesperrt = !!(PLUS.LOCK && PLUS.LOCK.status()); if(warGesperrt) localStorage.removeItem("vf_lock");   // Sperre gehörte zum alten Schlüssel
         ls.set("key_alt", P.keyText); ls.set("key", neuTxt); ls.set("key_neu", null);
         P.keyText = neuTxt; P.key = kNeu; P.pf = pObj; try{ localStorage.setItem("vf_pfenc", pNeu); }catch(e){}
         await ghReq(tok, "POST", "/actions/workflows/scanner.yml/dispatches", {ref:"main"});
         try{ await navigator.clipboard.writeText(""); }catch(e){}   // Schlüssel nicht in der Zwischenablage (und im iCloud-Clipboard) liegen lassen
         renderSicherheit(); out("#sk-out", `<div class="notif">✓ Umgestellt. Dieses Gerät nutzt schon den neuen Schlüssel. In ein paar Minuten rechnet auch der Server damit.${warGesperrt?" <b>Richte die App-Sperre unten bitte neu ein.</b>":""}</div>`);
-      }catch(e){ out("#sk-out", `<div class="err">Hat nicht geklappt (${esc(e.message)}). Es wurde nichts kaputt gemacht – der alte Schlüssel gilt weiter.</div>`); go.disabled = false; }
+      }catch(e){
+        out("#sk-out", e.halb
+          ? `<div class="err">Nur halb geklappt (${esc(e.message)}): Der Zugang ist schon mit dem <b>neuen</b> Schlüssel verschlüsselt, das Depot noch mit dem alten. <b>Den neuen Schlüssel unbedingt aufheben</b> (er bleibt hier gespeichert) und Claude Bescheid sagen – nichts ist verloren.</div>`
+          : `<div class="err">Hat nicht geklappt (${esc(e.message)}). Es wurde nichts verändert – der alte Schlüssel gilt weiter.</div>`);
+        go.disabled = false; }
     };
     $("#tk-go").onclick = async () => {
       const t = $("#tk-in").value.trim(); if(!/^(github_pat_|ghp_)[A-Za-z0-9_]{20,}$/.test(t)){ out("#tk-out", `<div class="err">Das sieht nicht wie ein GitHub-Token aus.</div>`); return; }
@@ -2016,7 +2026,11 @@ const PLUS7 = (() => {
     // Kapitalrendite (ROIC, grob): operativer Gewinn nach ~21 % Steuern / (Eigenkapital + Schulden − Cash).
     // Robuster als die Eigenkapitalrendite, die durch Aktienrückkäufe künstlich steigt. Banken haben keinen
     // operativen Gewinn in den Daten → dort bleibt die Eigenkapitalrendite.
-    const roic = i => { const o = g("operativ")[i], k = (g("eigenkapital")[i]||0) + (g("schulden")[i]||0) - (g("cash")[i]||0);
+    // fehlender Wert = 0 nur, wenn der Posten in keinem Jahr vorkommt (z. B. schuldenfrei); sonst unbekannt
+    const w0 = (k, i) => { const a = g(k); return a[i] != null ? a[i] : a.some(x => x != null) ? undefined : 0; };
+    const roic = i => { const o = g("operativ")[i], sch = w0("schulden", i), ca = w0("cash", i);
+      if(sch === undefined || ca === undefined) return null;
+      const k = (g("eigenkapital")[i]||0) + sch - ca;
       const r = o != null && g("eigenkapital")[i] != null && k > 0 && k >= .05 * (g("umsatz")[i]||0) ? o * .79 / k : null;
       return r != null && Math.abs(r) <= 2 ? r : null; };   // Ausreißer bei fast null Kapital weglassen
     const hatRoic = I.filter(i => roic(i) != null).length >= 4, ekOk = I.every(i => !(g("eigenkapital")[i] <= 0));
@@ -2060,7 +2074,10 @@ const PLUS7 = (() => {
     const dpsJ = {}; (f.dps_jahre||[]).forEach((y,i)=>dpsJ[y] = (f.dps_yf||[])[i]);
     const dps = i => g("dps")[i] != null ? g("dps")[i] : dpsJ[J[i]];
     const ekr = i => g("eigenkapital")[i] > 0 && g("gewinn")[i] != null ? g("gewinn")[i] / g("eigenkapital")[i] : null;
-    const netto = i => g("schulden")[i] != null || g("cash")[i] != null ? (g("schulden")[i]||0) - (g("cash")[i]||0) : null;
+    // Nettoschulden: fehlender Posten = 0 nur, wenn er in keinem Jahr vorkommt; sonst Jahr leer lassen
+    const w0 = (k, i) => { const a = g(k); return a[i] != null ? a[i] : a.some(x => x != null) ? undefined : 0; };
+    const netto = i => { if(g("schulden")[i] == null && g("cash")[i] == null) return null;
+      const sch = w0("schulden", i), ca = w0("cash", i); return sch === undefined || ca === undefined ? null : sch - ca; };
     const zeilen = [["Umsatz", i=>GR(g("umsatz")[i]), true], ["Wachstum", i=>PC(wa(g("umsatz"),i),1,true)], ["Bruttomarge", i=>PC(g("bm")[i],1)], ["Op. Marge", i=>PC(g("om")[i],1)],
       ["Nettomarge", i=>PC(g("nm")[i],1)], ["Gewinn je Aktie", i=>N(g("eps")[i],2), true], ["Freier Cashflow", i=>GR(g("fcf")[i]), true], ["FCF-Marge", i=>PC(g("fcfm")[i],1)],
       ["Dividende je Aktie", i=>N(dps(i),2)], ["Ausschüttung vom FCF", i=>PC(g("payout_fcf")[i],0)], ["Aktienanzahl", i=>PC(wa(g("aktien"),i),1,true)],

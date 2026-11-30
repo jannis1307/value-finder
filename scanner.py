@@ -72,6 +72,17 @@ MARKT_SUFFIX = {".DE": "DE", ".PA": "FR", ".AS": "NL", ".CO": "DK", ".L": "UK", 
                 ".MI": "IT", ".MC": "ES", ".ST": "SE", ".HE": "FI", ".BR": "BE", ".VI": "AT", ".TO": "CA",
                 ".HK": "HK", ".T": "JP", ".OL": "NO", ".IR": "IE", ".LS": "PT"}
 
+# Währung aus der Börsen-Endung – nur als Ersatz, wenn Yahoo keine Währung liefert (sonst wäre alles „USD“)
+WAEHRUNG_ENDUNG = {"DE": "EUR", "PA": "EUR", "AS": "EUR", "MI": "EUR", "MC": "EUR", "HE": "EUR", "BR": "EUR", "VI": "EUR",
+                   "IR": "EUR", "LS": "EUR", "L": "GBp", "SW": "CHF", "CO": "DKK", "ST": "SEK", "OL": "NOK", "HK": "HKD",
+                   "T": "JPY", "KS": "KRW", "NS": "INR", "SR": "SAR", "TO": "CAD"}
+
+
+def waehrung_aus_ticker(t):
+    teil = str(t).rsplit(".", 1)
+    return WAEHRUNG_ENDUNG.get(teil[1], "USD") if len(teil) == 2 else "USD"
+
+
 UNI_VERSION = 3   # erhöhen, wenn neue Indizes dazukommen -> Liste wird sofort neu geladen
 # Weitere Indizes (Wikipedia, einmal pro Woche): Seite, Name, Spalte Ticker, Spalte Name, Umwandlung in Yahoo-Ticker, Mindestzahl
 def _hk(x):
@@ -469,7 +480,7 @@ def rsi14(s, n=14):
     up = d.clip(lower=0).ewm(alpha=1 / n, adjust=False).mean()
     down = (-d.clip(upper=0)).ewm(alpha=1 / n, adjust=False).mean()
     if float(down.iloc[-1]) == 0:
-        return 100.0
+        return 50.0 if float(up.iloc[-1]) == 0 else 100.0   # Kurs gar nicht bewegt (z. B. Handel ausgesetzt) = neutral
     return float(100 - 100 / (1 + float(up.iloc[-1]) / float(down.iloc[-1])))
 
 
@@ -511,7 +522,7 @@ def berechne(uni, closes, fund, cfg):
             "idx": u.get("index", ""),
             "s": SEKTOR_DE.get(sektor_en, sektor_en or "Sonstige"),
             "i": f.get("branche") or u.get("branche_gics") or "",
-            "cur": f.get("waehrung") or ("EUR" if t.endswith(".DE") else "USD"),
+            "cur": f.get("waehrung") or waehrung_aus_ticker(t),
             "p": p,
             "datum": s.index[-1].strftime("%Y-%m-%d"),
             "r1d": r1d, "r5d": ret(s, 5), "r1m": ret(s, 21), "r3m": ret(s, 63),
@@ -535,6 +546,7 @@ def berechne(uni, closes, fund, cfg):
             "er": naechster_termin(f),
             "bm": num(f.get("bruttomarge")), "om": num(f.get("op_marge")), "roa": num(f.get("ga_rendite")),
             "fcf": num(f.get("fcf")), "umsatz": num(f.get("umsatz")), "aktien": num(f.get("aktien")),
+            "fin_waehrung": f.get("fin_waehrung"),
         })
     df = pd.DataFrame(rows)
     if df.empty:
@@ -564,7 +576,8 @@ def berechne(uni, closes, fund, cfg):
     comp = pd.DataFrame(index=df.index)
     comp["kursziel"] = pct("upside")
     # Aufholen: Lücke zur Branche, aber extreme Abstürze (> 60 % unter Hoch) werden gedeckelt
-    comp["aufholen"] = pct("gap6").where(df["dd"] > -0.6, 0.3)
+    # (nur deckeln, nie anheben; fehlt der Abstand zum Hoch, gilt der normale Rang)
+    comp["aufholen"] = pct("gap6").where(~(df["dd"] <= -0.6), np.minimum(pct("gap6"), 0.3))
     comp["branchentrend"] = pct("grp_r1y")
     comp["bewertung"] = pct("rel_kgv", hoch_gut=False)
     q = pd.concat([pct("marge"), pct("uw"), df["roe"].clip(-1, 1).rank(pct=True)], axis=1)
@@ -589,6 +602,15 @@ def berechne(uni, closes, fund, cfg):
     fx = cfg.get("_fx") or {}
     df["mcap_eur"] = [m / fx[c] if (m and c in fx and fx[c]) else (m if c == "EUR" else np.nan)
                       for m, c in zip(df["mcap"], df["cur"].replace({"GBp": "GBP", "GBX": "GBP", "ILA": "ILS"}))]
+    # Umsatz in Euro (Berichtswährung, sonst Börsenwährung) – für Marktanteile im Monopol-Radar.
+    # Ohne Umrechnung hatte z. B. Toyota (Umsatz in Yen) 67 % Anteil an der Autobranche, Tesla 0,1 %.
+    _w = {"GBp": "GBP", "GBX": "GBP", "ILA": "ILS"}
+    fw = df["fin_waehrung"] if "fin_waehrung" in df.columns else pd.Series([None] * len(df), index=df.index)
+    if len(fx) > 1:
+        df["umsatz_eur"] = [u / fx[w_] if (u and u > 0 and w_ in fx and fx[w_]) else np.nan
+                            for u, w_ in zip(df["umsatz"], [_w.get(a or b, a or b) for a, b in zip(fw, df["cur"])])]
+    else:   # keine Wechselkurse (Demo oder Yahoo-Ausfall): wie früher ohne Umrechnung, statt den Score ganz zu verlieren
+        df["umsatz_eur"] = df["umsatz"]
     burggraben(df)
     df["why"] = [gruende(r) for r in df.to_dict("records")]
     df["warn"] = [warnungen(r) for r in df.to_dict("records")]
@@ -680,7 +702,7 @@ def monopol_radar(df, margen):
     df["m_stab"] = stab
     df["m_trend"] = trend
     df["m_hist"] = hist
-    ums = df["umsatz"].where(df["umsatz"] > 0)
+    ums = (df["umsatz_eur"] if "umsatz_eur" in df.columns else df["umsatz"]).where(lambda x: x > 0)
     df["anteil"] = ums / ums.groupby(df["i"]).transform("sum")
     df.loc[df.groupby("i")["t"].transform("count") < 3, "anteil"] = np.nan
     r_stab = df["m_stab"].rank(pct=True, ascending=False)
@@ -987,7 +1009,8 @@ def main():
             log(f"WARNUNG: nur {len(closes)} von {len(uni)} Kursen geladen (Yahoo gestört?) – letzter Stand bleibt online.")
             return
         fund = lade_kennzahlen(sorted(closes), cfg.get("kennzahlen_max_minuten_pro_lauf", 8))
-        cfg["_fx"] = lade_fx({(v or {}).get("waehrung") for v in fund.values()})
+        cfg["_fx"] = lade_fx({(v or {}).get("waehrung") for v in fund.values()} |
+                             {(v or {}).get("fin_waehrung") for v in fund.values()})   # Berichtswährung: Umsatz in Euro
 
     df = berechne(uni, closes, fund, cfg)
     if df.empty:

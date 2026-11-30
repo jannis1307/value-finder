@@ -35,14 +35,14 @@ def luecke_am_ende(close_roh, volumen_roh):
         return False
 
 
-def stunden_auffuellen(reihen, kandidaten=(), log=print, max_anzahl=700, min_rueckstand_tage=3, neue_reihen=False):
+def stunden_auffuellen(reihen, kandidaten=(), log=print, max_anzahl=1500, min_rueckstand_tage=3, neue_reihen=False):
     """reihen: {ticker: pd.Series (Schlusskurse, Datum als Index)} – wird direkt ergänzt.
     kandidaten: Ticker mit erkannter Lücke (siehe luecke_am_ende). Zusätzlich werden Reihen geprüft, die
     mindestens `min_rueckstand_tage` hinter Aktien desselben Börsenplatzes zurückliegen.
     neue_reihen=True: Kandidaten ganz ohne Tageskurse bekommen eine Reihe nur aus Stundenkursen (fürs Depot).
     Gibt die Zahl der reparierten Reihen zurück (keine Ticker im Log: Depot-Werte bleiben privat)."""
     import yfinance as yf
-    if not reihen:
+    if not reihen and not (neue_reihen and kandidaten):   # ganz leer: nur weiter, wenn neue Reihen gebaut werden dürfen
         return 0
     neueste = {}
     for t, s in reihen.items():
@@ -52,8 +52,10 @@ def stunden_auffuellen(reihen, kandidaten=(), log=print, max_anzahl=700, min_rue
     alt = {t for t, s in reihen.items() if len(s) and (neueste[_platz(t)] - _tag(s.index[-1])).days >= min_rueckstand_tage}
     pruefen = [t for t in dict.fromkeys(list(kandidaten) + sorted(alt))
                if (t in reihen and len(reihen[t])) or (neue_reihen and t not in reihen)]
-    if not pruefen or len(pruefen) > max_anzahl:
+    if not pruefen:
         return 0
+    if len(pruefen) > max_anzahl:   # Sicherung gegen Endlos-Abrufe: lieber einen Teil reparieren als gar nichts
+        pruefen = pruefen[:max_anzahl]
     repariert = 0
     for i in range(0, len(pruefen), 100):
         teil = pruefen[i:i + 100]
@@ -84,8 +86,8 @@ def stunden_auffuellen(reihen, kandidaten=(), log=print, max_anzahl=700, min_rue
                     continue
                 # Sicherung: passen Stunden- und Tagesreihe am letzten gemeinsamen Tag nicht zusammen
                 # (z. B. eine Reihe nicht split-bereinigt), lieber nichts anhängen als einen falschen Kurssprung
-                gemeinsam = taeglich[taeglich.index <= letzte]
-                if gemeinsam.empty or abs(float(gemeinsam.iloc[-1]) / float(s.iloc[-1]) - 1) > 0.05:
+                # Verglichen wird genau derselbe Tag; fehlt er in den Stundendaten, wird nichts angehängt.
+                if letzte not in taeglich.index or abs(float(taeglich.loc[letzte]) / float(s.iloc[-1]) - 1) > 0.05:
                     continue
                 if s.index.tz is not None:
                     neu.index = neu.index.tz_localize(s.index.tz)

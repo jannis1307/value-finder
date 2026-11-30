@@ -69,4 +69,5 @@ jobs:
             gh workflow run waechter.yml --repo "${{ github.repository }}" --ref main && exit 0
             echo "Start fehlgeschlagen, Versuch $i"; sleep $((i * 20))
           done
-          echo "::warning::Nächster Wächter-Lauf konnte nicht gestartet werden"
+          echo "::error::Nächster Wächter-Lauf konnte nicht gestartet werden (der Scanner startet ihn nach spätestens 45 Min. neu)"
+          exit 1
