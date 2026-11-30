@@ -58,8 +58,70 @@ def grenze_minuten(t):
     return 70              # nachts: etwa alle 30 Min.
 
 
+def _b64d(s):
+    s = str(s).strip().replace("-", "+").replace("_", "/")
+    import base64
+    return base64.b64decode(s + "=" * (-len(s) % 4))
+
+
+def web_push(titel, text):
+    """Web-Push an die Safari-/Home-Bildschirm-App (wie depot.py): Abos und Push-Schlüssel stehen im verschlüsselten
+    Depot. Gibt (angenommen, geraete) zurück. Ins Log kommen nur Zahlen – keine Inhalte aus dem Depot."""
+    try:
+        import webpush
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    except Exception:
+        log("Web-Push: Pakete fehlen")
+        return 0, 0
+    pfad = os.path.join(os.path.dirname(os.path.abspath(__file__)), "depot", "portfolio.enc")
+    keys = [k for k in (os.environ.get("PORTFOLIO_KEY_NEU", "").strip(), os.environ.get("PORTFOLIO_KEY", "").strip()) if k]
+    if not keys or not os.path.exists(pfad):
+        log("Web-Push: kein Depot-Schlüssel oder kein Depot")
+        return 0, 0
+    pf = None
+    try:
+        d = json.load(open(pfad, encoding="utf-8"))
+        for k in keys:
+            try:
+                pf = json.loads(AESGCM(_b64d(k)).decrypt(_b64d(d["iv"]), _b64d(d["ct"]), None))
+                break
+            except Exception:
+                continue
+    except Exception:
+        pf = None
+    if not isinstance(pf, dict):
+        log("Web-Push: Depot ließ sich nicht öffnen")
+        return 0, 0
+    eins = pf.get("einstellungen") or {}
+    priv = None
+    for k in (str(eins.get("vapid_priv") or "").strip(), os.environ.get("VAPID_PRIVATE", "").strip()):
+        try:
+            if k and webpush.b64u(webpush._pub_raw(webpush.schluessel_aus(k).public_key())) == eins.get("vapid_pub"):
+                priv = k
+                break
+        except Exception:
+            continue
+    abos = [g["push"] for g in (pf.get("geraete") or {}).values()
+            if isinstance(g, dict) and not g.get("entfernt") and isinstance(g.get("push"), dict)
+            and all(isinstance(g["push"].get(x), str) for x in ("endpoint", "p256dh", "auth"))]
+    if not priv:
+        log(f"Web-Push: nicht eingerichtet (Push-Schlüssel fehlt) · {len(abos)} Gerät(e) mit Abo")
+        return 0, len(abos)
+    angenommen = 0
+    for a in abos:
+        try:
+            st = webpush.senden(a, {"title": titel[:120], "body": text[:1500], "url": SEITE}, priv, SEITE, dringend=True)
+            angenommen += isinstance(st, int) and 200 <= st < 300
+            if not (isinstance(st, int) and 200 <= st < 300):
+                log(f"Web-Push: ein Gerät lehnte ab (Code {st})")
+        except Exception as e:
+            log("Web-Push-Fehler:", type(e).__name__)
+    log(f"Web-Push: {angenommen} von {len(abos)} Gerät(en) angenommen")
+    return angenommen, len(abos)
+
+
 def senden(titel, text, prio=4):
-    ok = False
+    ok = web_push(titel, text)[0] > 0
     topic = os.environ.get("NTFY_TOPIC", "").strip()
     if topic:
         try:

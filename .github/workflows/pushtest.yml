@@ -15,11 +15,21 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          sparse-checkout: waechter.py
+          sparse-checkout: |
+            waechter.py
+            webpush.py
+            depot/portfolio.enc
           sparse-checkout-cone-mode: false
+
+      # nur für Web-Push an die Safari-App (Verschlüsselung); klein, ~10 s
+      - name: Pakete für Web-Push
+        run: pip install --quiet cryptography==50.0.2 requests==2.34.2
       - name: Test-Nachricht senden
         run: python3 waechter.py --testnachricht
         env:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          PORTFOLIO_KEY: ${{ secrets.PORTFOLIO_KEY }}
+          PORTFOLIO_KEY_NEU: ${{ secrets.PORTFOLIO_KEY_NEU }}
+          VAPID_PRIVATE: ${{ secrets.VAPID_PRIVATE }}
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
