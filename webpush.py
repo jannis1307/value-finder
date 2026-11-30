@@ -85,7 +85,9 @@ def senden(abo: dict, daten: dict, priv_b64u: str, sub: str, ttl: int = 24 * 360
         "Content-Encoding": "aes128gcm",
         "Content-Type": "application/octet-stream",
         "TTL": str(ttl),
-        "Urgency": "high" if dringend else "normal",
+        # Immer „high“: Jede Nachricht wird als sichtbare Mitteilung angezeigt. Mit „normal“ stellt Apple sie am iPhone
+        # nur mit niedriger Priorität zu (gebündelt, verspätet, im Stromsparmodus oft gar nicht) – Nov. 2026 beobachtet.
+        "Urgency": "high",
     })
     return r.status_code
 

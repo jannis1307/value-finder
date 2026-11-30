@@ -54,7 +54,7 @@ Job `lebenszeichen` (Mo 4:41 UTC) hält die Zeitpläne (Scanner + Wächter) akti
 | `ipo.py` | Börsengänge → `web/ipos*.json` |
 | `pruefung.py` | Gesundheitscheck/Hinweise in der App (z. B. „Superinvestoren-Daten veraltet“ ab 140 Tagen) |
 | `selbsttest.py` | bricht den Lauf ab, bevor eine kaputte Website live geht (JS-Syntax, JSON, CSP, ≥100 Aktien, ≥80 % mit Kurs, keine Klartext-Depotdateien) |
-| `webpush.py` | Web-Push (VAPID) ohne Fremddienst |
+| `webpush.py` | Web-Push (VAPID) ohne Fremddienst. **Immer `Urgency: high`** – mit „normal“ stellte Apple am iPhone nur mit niedriger Priorität zu (Mitteilungen kamen „seltener“, 30.11.2026). iPhone-Push funktioniert (Test 30.11.: angekommen) |
 | `waechter.py` | **Wächter** (eigener Workflow `waechter.yml`, alle ~20 Min. als **Kette**: Job `weiter` wartet 19 Min. und startet den nächsten – GitHub-Zeitpläne liefen nur alle 5–9 Std.; der Scanner startet den Wächter neu, wenn er > 45 Min. nicht lief): bricht hängende Läufe ab, startet den Scanner bei veralteten Daten neu (tags > 20 Min., nachts > 70, WE > 90), Push nur wenn das nicht hilft (je Störung 1×) oder `pruefung.json` echte `probleme` meldet – per **Web-Push an die Safari-App** (Abos + Push-Schlüssel aus dem verschlüsselten `depot/portfolio.enc`, Log nur Zahlen) und ntfy/Telegram. Zustand per actions/cache. Test: Actions → **Push-Test** (`pushtest.yml`) |
 | `kurs_reparatur.py` | füllt fehlende Yahoo-Schlusskurse aus Stundenkursen auf (Scanner + Depot) |
 
@@ -143,7 +143,6 @@ sauber ab und nutzt `sec_13f_seed.json.gz`. Den Seed baut man außerhalb von Act
 nächsten Läufen nach und nach.
 
 ## 6. Offene Punkte (Stand 24.11.2026)
-- iPhone-Push-Abo prüfen/einrichten (Web-Push).
 - Bei einigen Depot-Positionen fehlen Einstandskurse – **Jannis fragen**, nicht raten.
 - Ziele für die „Umlenker“-Funktion mit Jannis klären.
 - Superinvestoren-Seed jährlich bzw. quartalsweise erneuern (siehe oben).
