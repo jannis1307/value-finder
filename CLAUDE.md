@@ -55,7 +55,7 @@ Job `lebenszeichen` (Mo 4:41 UTC) hält die Zeitpläne (Scanner + Wächter) akti
 | `pruefung.py` | Gesundheitscheck/Hinweise in der App (z. B. „Superinvestoren-Daten veraltet“ ab 140 Tagen) |
 | `selbsttest.py` | bricht den Lauf ab, bevor eine kaputte Website live geht (JS-Syntax, JSON, CSP, ≥100 Aktien, ≥80 % mit Kurs, keine Klartext-Depotdateien) |
 | `webpush.py` | Web-Push (VAPID) ohne Fremddienst |
-| `waechter.py` | **Wächter** (eigener Workflow `waechter.yml`, alle 20 Min.): bricht hängende Läufe ab, startet den Scanner bei veralteten Daten neu (tags > 20 Min., nachts > 70, WE > 90), Push nur wenn das nicht hilft (je Störung 1×) oder `pruefung.json` echte `probleme` meldet. Zustand per actions/cache |
+| `waechter.py` | **Wächter** (eigener Workflow `waechter.yml`, alle ~20 Min. als **Kette**: Job `weiter` wartet 19 Min. und startet den nächsten – GitHub-Zeitpläne liefen nur alle 5–9 Std.; der Scanner startet den Wächter neu, wenn er > 45 Min. nicht lief): bricht hängende Läufe ab, startet den Scanner bei veralteten Daten neu (tags > 20 Min., nachts > 70, WE > 90), Push nur wenn das nicht hilft (je Störung 1×) oder `pruefung.json` echte `probleme` meldet. Zustand per actions/cache |
 | `kurs_reparatur.py` | füllt fehlende Yahoo-Schlusskurse aus Stundenkursen auf (Scanner + Depot) |
 
 **Web-App (`web/`, reines JS ohne Build):** `index.html` (CSP!), `app.js` (Grundgerüst, `BY` = Aktien nach Ticker),

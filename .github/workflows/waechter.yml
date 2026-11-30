@@ -1,5 +1,8 @@
 name: Wächter
 
+# GitHub führt Zeitpläne oft nur alle paar Stunden aus (26.–30.11.2026: alle 5–9 Std.). Deshalb startet jeder
+# Lauf nach ~19 Min. Wartezeit den nächsten selbst (Kette, wie beim Scanner); der Zeitplan ist nur Ersatz.
+# Zusätzlich startet der Scanner (Job „weiter“) den Wächter neu, falls dieser > 45 Min. nicht gelaufen ist.
 # Prüft alle 20 Minuten von außen, ob der Scanner läuft und frische Daten auf der Website ankommen.
 # Repariert selbst (hängende Läufe abbrechen, Scanner neu starten) und schickt nur dann eine Push-Nachricht,
 # wenn das nicht hilft. Logik: waechter.py. Bewusst nicht zur vollen/halben Stunde (GitHub ist dann überlastet).
@@ -12,9 +15,11 @@ permissions:
   actions: write
   contents: read
 
+# Nicht abbrechen: ein neuer Lauf wartet, bis der laufende fertig ist. GitHub behält höchstens einen wartenden
+# Lauf je Gruppe – so entsteht nie eine doppelte Kette.
 concurrency:
   group: waechter
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   pruefen:
@@ -47,3 +52,21 @@ jobs:
         with:
           path: waechter_state
           key: waechter-${{ github.run_id }}
+
+  # Kette: nächsten Wächter-Lauf selbst starten (unabhängig vom unzuverlässigen Zeitplan)
+  weiter:
+    needs: pruefen
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Nächste Prüfung in ~20 Min. starten
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sleep 1140
+          for i in 1 2 3; do
+            gh workflow run waechter.yml --repo "${{ github.repository }}" --ref main && exit 0
+            echo "Start fehlgeschlagen, Versuch $i"; sleep $((i * 20))
+          done
+          echo "::warning::Nächster Wächter-Lauf konnte nicht gestartet werden"
