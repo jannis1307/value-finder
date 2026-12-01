@@ -51,7 +51,7 @@ const PLUS4 = (() => {
 
   /* ================================ Heatmap ================================ */
   let hmMode = "r1d", hmAnsicht = "markt";
-  const SKALA = {r1d:0.03, r5d:0.06, r1m:0.10, r1y:0.35};
+  const SKALA = {r1d:0.03, r5d:0.06, r1m:0.10, r1y:0.35, kauf:0.4};
   function farbe(v, sk){
     if(v==null || !isFinite(v)) return "#4a5160";
     const x = Math.max(-1, Math.min(1, v/sk)), a = Math.pow(Math.abs(x), 0.8);
@@ -75,8 +75,11 @@ const PLUS4 = (() => {
   function hmDaten(){
     if(hmAnsicht==="depot" && P.depot){
       const L = (P.depot.positionen||[]).filter(z=>(z.wert||0)>0).map(z=>{ const s = z.t ? BY[z.t] : null;
-        const v = s && s[hmMode]!=null ? s[hmMode] : z[hmMode]!=null ? z[hmMode] : (hmMode==="r1d" && z.wert_gestern ? z.wert/z.wert_gestern-1 : null);
-        return {t:z.t||"", kurz:(z.t||z.name||"").replace(/\..*$/,"").slice(0,8), n:z.name||z.t, gr:z.wert, v, s:z.sektor||"Sonstiges", mein:true, detail:!!s}; });
+        // „Seit Kauf“: Gewinn/Verlust der Position gegenüber dem Einstand (ohne Einstand: grau)
+        const gv = z.einstand ? (z.gv != null ? z.gv : z.wert - z.einstand) : null;
+        const v = hmMode==="kauf" ? (z.gv_pct != null ? z.gv_pct : (z.einstand ? z.wert/z.einstand-1 : null))
+          : s && s[hmMode]!=null ? s[hmMode] : z[hmMode]!=null ? z[hmMode] : (hmMode==="r1d" && z.wert_gestern ? z.wert/z.wert_gestern-1 : null);
+        return {t:z.t||"", kurz:(z.t||z.name||"").replace(/\..*$/,"").slice(0,8), n:z.name||z.t, gr:z.wert, v, gv, ein:z.einstand||null, s:z.sektor||"Sonstiges", mein:true, detail:!!s}; });
       return L;
     }
     const mine = new Set(((P.depot?.positionen)||[]).map(z=>z.t));
@@ -85,11 +88,13 @@ const PLUS4 = (() => {
   function renderHeatmap(){
     const hatDepot = !!(P.depot && (P.depot.positionen||[]).length);
     if(!hatDepot) hmAnsicht = "markt";
-    $("#main").innerHTML = `<div class="hxbar"><div class="tabs4">${[["r1d","Heute"],["r5d","5 Tage"],["r1m","1 Monat"],["r1y","1 Jahr"]].map(([k,l])=>`<a data-hm="${k}" class="${hmMode===k?"on":""}">${l}</a>`).join("")}</div>
+    if(hmAnsicht!=="depot" && hmMode==="kauf") hmMode = "r1d";   // „Seit Kauf“ gibt es nur fürs eigene Depot
+    const zeitr = [["r1d","Heute"],["r5d","5 Tage"],["r1m","1 Monat"],["r1y","1 Jahr"]].concat(hmAnsicht==="depot" ? [["kauf","Seit Kauf"]] : []);
+    $("#main").innerHTML = `<div class="hxbar"><div class="tabs4">${zeitr.map(([k,l])=>`<a data-hm="${k}" class="${hmMode===k?"on":""}">${l}</a>`).join("")}</div>
       ${hatDepot?`<div class="tabs4">${[["markt","Markt"],["depot","Mein Depot"]].map(([k,l])=>`<a data-ha="${k}" class="${hmAnsicht===k?"on":""}">${l}</a>`).join("")}</div>`:""}</div>
       <div class="hx" id="hm"></div><div class="hx-tip" id="hx-tip" hidden></div>
       <div class="hmleg">${[-1,-0.5,0,0.5,1].map(f=>`<span style="background:${farbe(f*SKALA[hmMode],SKALA[hmMode])}">${f>0?"+":""}${nf(SKALA[hmMode]*f*100>=10||SKALA[hmMode]*f*100<=-10?0:1).format(SKALA[hmMode]*f*100)} %</span>`).join("")}</div>
-      <div class="hint">${hmAnsicht==="depot"?"Größe = Wert deiner Position":"Größe = Börsenwert"}, Farbe = Kursentwicklung. Tippe auf eine Kachel für Details.${hmAnsicht==="markt"&&hatDepot?" Deine Aktien haben einen weißen Rahmen.":""}</div>`;
+      <div class="hint">${hmAnsicht==="depot"?"Größe = Wert deiner Position":"Größe = Börsenwert"}, Farbe = ${hmMode==="kauf"?"Gewinn/Verlust seit Kauf (gegenüber deinem Einstand, ohne Dividenden; grau = Einstand fehlt)":"Kursentwicklung"}. Tippe auf eine Kachel für Details.${hmAnsicht==="markt"&&hatDepot?" Deine Aktien haben einen weißen Rahmen.":""}</div>`;
     const el = $("#hm"), W = Math.floor(el.clientWidth), H = Math.round(W < 600 ? W*1.55 : Math.min(W*0.6, 760)); el.style.height = H+"px";
     const S = hmDaten(), sek = {};
     S.forEach(s=>{ (sek[s.s]=sek[s.s]||[]).push(s); });
@@ -98,7 +103,11 @@ const PLUS4 = (() => {
     for(const g of squarify(gruppen, 0, 0, W, H)){
       const gx = g.x+1.5, gy = g.y+1.5, gw = g.w-3, gh = g.h-3; if(gw<4 || gh<4) continue;
       const mitKopf = gw>56 && gh>44, kopf = mitKopf ? 17 : 0;
-      const gew = g.L.filter(s=>s.v!=null), avg = gew.length ? gew.reduce((a,s)=>a+s.v*s.gr,0)/gew.reduce((a,s)=>a+s.gr,0) : null;
+      const gew = g.L.filter(s=>s.v!=null);
+      // „Seit Kauf“: Gewinn des Sektors ÷ Einstand des Sektors (nicht Ø der Prozente – das würde Gewinner übergewichten)
+      const mitE = g.L.filter(s=>s.ein && s.gv!=null);
+      const avg = hmMode==="kauf" ? (mitE.length ? mitE.reduce((a,s)=>a+s.gv,0)/mitE.reduce((a,s)=>a+s.ein,0) : null)
+        : gew.length ? gew.reduce((a,s)=>a+s.v*s.gr,0)/gew.reduce((a,s)=>a+s.gr,0) : null;
       html += `<div class="hx-s" style="left:${gx}px;top:${gy}px;width:${gw}px;height:${gh}px">${mitKopf?`<div class="hx-k"><span>${esc(g.k)}</span><b style="color:${avg==null?"inherit":avg>=0?"#7ee2a0":"#ff9a9a"}">${avg==null?"":(avg>0?"+":"")+nf(1).format(avg*100)+" %"}</b></div>`:""}</div>`;
       const L = g.L.sort((a,b)=>b.gr-a.gr);
       for(const r of squarify(L.map(s=>({v:s.gr, s})), gx, gy+kopf, gw, gh-kopf)){
@@ -112,7 +121,7 @@ const PLUS4 = (() => {
     el.innerHTML = html;
     const tip = $("#hx-tip");
     el.onmousemove = e => { const d = e.target.closest(".hx-t"); if(!d){ tip.hidden = true; return; } const s = TIP[d.dataset.i];
-      tip.innerHTML = `<b>${esc(s.n||s.t)}</b>${esc(s.t)} · ${esc(s.s)}<br><span style="font-size:15px;font-weight:700">${s.v==null?"keine Kursdaten":Pc(s.v,2,true)}</span>${hmAnsicht==="depot"?`<br>Position ${E(s.gr)}`:""}`;
+      tip.innerHTML = `<b>${esc(s.n||s.t)}</b>${esc(s.t)} · ${esc(s.s)}<br><span style="font-size:15px;font-weight:700">${s.v==null?"keine Kursdaten":Pc(s.v,2,true)}</span>${hmAnsicht==="depot"?`<br>Position ${E(s.gr)}${hmMode==="kauf"&&s.gv!=null?` · ${s.gv>=0?"+":""}${E(s.gv)}`:""}`:""}`;
       tip.hidden = false; const box = el.getBoundingClientRect(); let x = e.clientX-box.left+14, y = e.clientY-box.top+14;
       if(x+tip.offsetWidth > box.width) x = e.clientX-box.left-tip.offsetWidth-10; if(y+tip.offsetHeight > box.height) y = e.clientY-box.top-tip.offsetHeight-10;
       tip.style.left = (x+el.offsetLeft)+"px"; tip.style.top = (y+el.offsetTop)+"px"; };
