@@ -631,6 +631,7 @@ const PLUS = (() => {
     const p = id ? P.pf.positionen.find(x=>x.id===id) : Object.assign({id:uid(), stk:null, ek:null}, preset||{});
     const z = (P.depot?.positionen||[]).find(x=>x.id===p.id);
     const man = p.manuell!=null;
+    const kursJetzt = z && z.wert && p.stk ? z.wert / p.stk : null;   // aktueller Kurs in Euro je Stück
     sheet(head(id?esc(p.name||p.t||"Position"):"Neue Position", z&&z.p!=null?`Aktuell ${F.cur(z.p,z.cur)} · Wert ${E(z.wert)}${z.div_jahr?` · Dividende ≈ ${E(z.div_jahr)}/Jahr`:""}`:"")+`
       <div class="form">
         <label>Name<input class="inp" id="f-name" value="${esc(p.name||"")}" placeholder="z. B. JPMorgan Chase"></label>
@@ -653,7 +654,15 @@ const PLUS = (() => {
         ${id?`<button class="btn ghost" id="f-del" style="color:var(--down)">Löschen</button>`:""}
         ${p.t&&BY[p.t]?`<button class="btn ghost" id="f-det">Aktien-Details</button>`:""}
         ${p.t?`<button class="btn ghost" id="f-al">Kursalarm</button>`:""}
-      </div>`);
+      </div>
+      ${id && !man ? `<div class="box" style="margin-top:12px"><h3>Kauf oder Verkauf eintragen <span class="seg" id="nk-art"><a data-a="kauf" class="on">Kauf</a><a data-a="verkauf">Verkauf</a></span></h3>
+        <div class="form"><div class="two"><label>Stück<input class="inp" id="nk-stk" inputmode="decimal"></label>
+          <label>Kurs € / Stück<input class="inp" id="nk-kurs" inputmode="decimal" placeholder="${kursJetzt?F.n(kursJetzt,2):""}"></label></div>
+          <div class="two"><label>Gebühr € <span class="sub">(optional)</span><input class="inp" id="nk-geb" inputmode="decimal" placeholder="0"></label>
+          <label>Datum<input class="inp" id="nk-d" type="date" value="${new Date().toISOString().slice(0,10)}"></label></div>
+          <div class="sub" id="nk-vor" style="white-space:normal">Die App rechnet Stückzahl und durchschnittlichen Einstand selbst neu aus.${kursJetzt?" Ohne Kurs gilt der aktuelle.":""}</div></div>
+        <div class="links"><button class="btn" id="nk-save">Eintragen</button></div>
+        ${(p.kaeufe||[]).length?`<div class="sub" style="white-space:normal;margin-top:8px"><b>Bisher eingetragen:</b> ${p.kaeufe.slice().reverse().slice(0,8).map(k=>`${esc(String(k.d).split("-").reverse().join("."))} ${k.art==="verkauf"?"Verkauf":"Kauf"} ${stkF(k.stk)} × ${F.n(k.kurs,2)} €`).join(" · ")}</div>`:""}</div>` : ""}`);
     const hint = () => { const v=$("#f-t").value.trim().toUpperCase(); const s=BY[v]; $("#f-hint").innerHTML = s ? `✓ ${esc(s.n)} · ${F.cur(s.p,s.cur)}` : (/^[A-Z]{2}[A-Z0-9]{9}\d$/.test(v) ? "ISIN: wird beim nächsten Scan automatisch zugeordnet." : (v?"Nicht im Scan enthalten, wird beim nächsten Scan direkt abgefragt.":"")); if(s && !$("#f-name").value) $("#f-name").value=s.n; };
     $("#f-t").oninput = hint; hint();
     $("#f-man").onchange = e => { $("#f-boerse").style.display=e.target.checked?"none":""; $("#f-manu").style.display=e.target.checked?"":"none"; };
@@ -673,6 +682,39 @@ const PLUS = (() => {
     };
     $("#f-del")&&($("#f-del").onclick = async () => { if($("#f-del").dataset.sure!=="1"){ $("#f-del").dataset.sure="1"; $("#f-del").textContent="Wirklich löschen?"; return; }
       P.pf.positionen = P.pf.positionen.filter(x=>x.id!==p.id); if(await save("Position gelöscht")){ closeDetail(); renderDepot(); } });
+    // ---------- Kauf/Verkauf: neue Stückzahl + durchschnittlicher Einstand (Durchschnittskosten wie beim Broker)
+    let nkArt = "kauf";
+    const stkF = x => new Intl.NumberFormat("de-DE", {maximumFractionDigits:4}).format(x);   // 12,5 statt 12,500
+    const nkRechne = () => {
+      const s = toNum($("#nk-stk").value), k = toNum($("#nk-kurs").value) || kursJetzt, g = toNum($("#nk-geb").value) || 0;
+      const alt = p.stk || 0, ekA = p.ek;
+      if(!s || s <= 0) return {leer:true};
+      if(!k || k <= 0) return {err:"Bitte den Kurs je Stück eintragen."};
+      if(nkArt === "kauf"){
+        const n = alt + s, ekFehlt = ekA == null && alt > 0;
+        return {s, k, g, stk:n, ek: ekFehlt ? null : (alt * (ekA || 0) + s * k + g) / n, ekFehlt};
+      }
+      if(s > alt + 1e-9) return {err:`Du hast nur ${stkF(alt)} Stück.`};
+      return {s, k, g, stk:alt - s, ek:ekA, gv: ekA != null ? s * (k - ekA) - g : null};
+    };
+    const nkVor = () => { const e = $("#nk-vor"); if(!e) return; const r = nkRechne(); if(r.leer) return;
+      if(r.err){ e.innerHTML = `<span style="color:var(--down)">${esc(r.err)}</span>`; return; }
+      e.innerHTML = nkArt === "kauf"
+        ? `Danach: <b>${stkF(r.stk)} Stück</b> · Einstand Ø <b>${r.ek!=null?F.n(r.ek,2)+" €":"–"}</b>${p.ek!=null?` (vorher ${F.n(p.ek,2)} €)`:""}${r.ekFehlt?`<br><span style="color:var(--warn)">Für die bisherigen Stücke fehlt der Einstandskurs – trag ihn oben ein, dann rechnet die App den Durchschnitt.</span>`:""}`
+        : `Danach: <b>${stkF(r.stk)} Stück</b> · Einstand bleibt ${p.ek!=null?F.n(p.ek,2)+" €":"–"}${r.gv!=null?` · Gewinn/Verlust dieses Verkaufs: <b class="${r.gv>=0?"up":"down"}">${Es(r.gv,2)}</b>`:""}${r.stk<=1e-9?"<br>Damit ist alles verkauft – die Position wird entfernt.":""}`; };
+    document.querySelectorAll("#nk-art a").forEach(a => a.onclick = () => { nkArt = a.dataset.a;
+      document.querySelectorAll("#nk-art a").forEach(b => b.classList.toggle("on", b === a)); nkVor(); });
+    ["#nk-stk","#nk-kurs","#nk-geb"].forEach(sel => { const e = $(sel); if(e) e.oninput = nkVor; });
+    $("#nk-save")&&($("#nk-save").onclick = async () => {
+      const r = nkRechne(); if(r.leer) return toast("Bitte die Stückzahl eintragen."); if(r.err) return toast(r.err);
+      const b = $("#nk-save");
+      if(r.stk <= 1e-9 && b.dataset.sure !== "1"){ b.dataset.sure = "1"; b.textContent = "Alles verkauft – Position entfernen?"; return; }
+      p.kaeufe = (p.kaeufe || []).concat({d:$("#nk-d").value || new Date().toISOString().slice(0,10), art:nkArt, stk:r.s, kurs:Math.round(r.k*10000)/10000, geb:r.g||undefined});
+      if(r.stk <= 1e-9) P.pf.positionen = P.pf.positionen.filter(x=>x.id!==p.id);
+      else { p.stk = Math.round(r.stk*1e6)/1e6; if(r.ek != null) p.ek = Math.round(r.ek*10000)/10000; }
+      b.disabled = true;
+      if(await save(nkArt === "kauf" ? "Kauf eingetragen" : "Verkauf eingetragen")){ closeDetail(); renderDepot(); } else b.disabled = false;
+    });
     $("#f-det")&&($("#f-det").onclick = ()=>openDetail(p.t));
     $("#f-al")&&($("#f-al").onclick = ()=>alarmSheet(p.t, p.name));
   }
