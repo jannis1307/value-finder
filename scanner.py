@@ -338,7 +338,7 @@ def lade_kurse(tickers):
                 if vol is not None and luecke_am_ende(s, vol):
                     luecken.append(t)
                 s = pd.to_numeric(s, errors="coerce").dropna()
-                if len(s) >= 30:
+                if len(s) >= 5:   # ab 5 Handelstagen – sonst fehlen frische Börsengänge (z. B. Anthropic, Nov. 2026) wochenlang
                     closes[t] = s
             except Exception:
                 pass
@@ -354,7 +354,7 @@ def lade_kurse(tickers):
                 try:
                     s = df[t]["Close"] if isinstance(df.columns, pd.MultiIndex) else df["Close"]
                     s = pd.to_numeric(s, errors="coerce").dropna()
-                    if len(s) >= 30:
+                    if len(s) >= 5:   # ab 5 Handelstagen – sonst fehlen frische Börsengänge (z. B. Anthropic, Nov. 2026) wochenlang
                         closes[t] = s
                 except Exception:
                     pass

@@ -146,7 +146,7 @@ sauber ab und nutzt `sec_13f_seed.json.gz`. Den Seed baut man außerhalb von Act
 `company_tickers.json` für die Ticker-Zuordnung; SEC verlangt einen User-Agent mit Kontakt. Ergebnis als
 `{"fonds":…, "titel":…}` gzip-JSON committen. Pershing Square ist ausgeschlossen (meldet nicht mehr aktuell).
 
-**Neue Aktie aufnehmen:** Yahoo-Ticker in `config.json → zusatz_ticker`. Kennzahlen/FA/Terminal füllen sich in den
+**Neue Aktie aufnehmen:** Yahoo-Ticker in `config.json → zusatz_ticker` (z. B. ANT = Anthropic, Nasdaq-Börsengang 19.11.2026). Kurse ab 5 Handelstagen (vorher 30 – frische Börsengänge fielen wochenlang raus). Kennzahlen/FA/Terminal füllen sich in den
 nächsten Läufen nach und nach.
 
 ## 6. Offene Punkte (Stand 24.11.2026)
