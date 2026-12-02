@@ -59,7 +59,7 @@ Job `lebenszeichen` (Mo 4:41 UTC) hält die Zeitpläne (Scanner + Wächter) akti
 | `kurs_reparatur.py` | füllt fehlende Yahoo-Schlusskurse aus Stundenkursen auf (Scanner + Depot) |
 
 **Web-App (`web/`, reines JS ohne Build):** `index.html` (CSP!), `app.js` (Grundgerüst, `BY` = Aktien nach Ticker),
-`plus.js` (Depot: Entschlüsseln, Face ID/PIN, GitHub-Speichern; im Positions-Fenster **Kauf/Verkauf eintragen** → Stück + Ø-Einstand werden neu berechnet, Verlauf in `position.kaeufe`), `plus2.js`–`plus5.js` (Charts, Alarme, Termine, Heatmap in plus4 – „Mein Depot“ hat zusätzlich **„Seit Kauf“** = G/V gegenüber Einstand, Sektor = ΣG/V ÷ ΣEinstand,
+`plus.js` (Depot: Entschlüsseln, Face ID/PIN, GitHub-Speichern; im Positions-Fenster **Kauf/Verkauf eintragen** → Stück + Ø-Einstand werden neu berechnet, Verlauf in `position.kaeufe`; auch für Positionen **ohne Börsenkurs**: Wert `manuell` und `einstand` werden anteilig angepasst), `plus2.js`–`plus5.js` (Charts, Alarme, Termine, Heatmap in plus4 – „Mein Depot“ hat zusätzlich **„Seit Kauf“** = G/V gegenüber Einstand, Sektor = ΣG/V ÷ ΣEinstand,
 Einstellungen, Fundamentaldaten), **`plus6.js` = Terminal** (globales Objekt `PLUS7`), `sw.js` (Service Worker),
 `lieferketten.json` (handgepflegte Lieferbeziehungen).
 

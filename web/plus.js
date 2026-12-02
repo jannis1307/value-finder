@@ -675,7 +675,8 @@ const PLUS = (() => {
     const p = id ? P.pf.positionen.find(x=>x.id===id) : Object.assign({id:uid(), stk:null, ek:null}, preset||{});
     const z = (P.depot?.positionen||[]).find(x=>x.id===p.id);
     const man = p.manuell!=null;
-    const kursJetzt = z && z.wert && p.stk ? z.wert / p.stk : null;   // aktueller Kurs in Euro je Stück
+    const kursJetzt = man ? (p.stk > 0 && p.manuell ? p.manuell / p.stk : null)    // ohne Börsenkurs: eingetragener Wert je Stück
+      : z && z.wert && p.stk ? z.wert / p.stk : null;   // aktueller Kurs in Euro je Stück
     sheet(head(id?esc(p.name||p.t||"Position"):"Neue Position", z&&z.p!=null?`Aktuell ${F.cur(z.p,z.cur)} · Wert ${E(z.wert)}${z.div_jahr?` · Dividende ≈ ${E(z.div_jahr)}/Jahr`:""}`:"")+`
       <div class="form">
         <label>Name<input class="inp" id="f-name" value="${esc(p.name||"")}" placeholder="z. B. JPMorgan Chase"></label>
@@ -699,7 +700,7 @@ const PLUS = (() => {
         ${p.t&&BY[p.t]?`<button class="btn ghost" id="f-det">Aktien-Details</button>`:""}
         ${p.t?`<button class="btn ghost" id="f-al">Kursalarm</button>`:""}
       </div>
-      ${id && !man ? `<div class="box" style="margin-top:12px"><h3>Kauf oder Verkauf eintragen <span class="seg" id="nk-art"><a data-a="kauf" class="on">Kauf</a><a data-a="verkauf">Verkauf</a></span></h3>
+      ${id ? `<div class="box" style="margin-top:12px"><h3>Kauf oder Verkauf eintragen <span class="seg" id="nk-art"><a data-a="kauf" class="on">Kauf</a><a data-a="verkauf">Verkauf</a></span></h3>
         <div class="form"><div class="two"><label>Stück<input class="inp" id="nk-stk" inputmode="decimal"></label>
           <label>Kurs € / Stück<input class="inp" id="nk-kurs" inputmode="decimal" placeholder="${kursJetzt?F.n(kursJetzt,2):""}"></label></div>
           <div class="two"><label>Gebühr € <span class="sub">(optional)</span><input class="inp" id="nk-geb" inputmode="decimal" placeholder="0"></label>
@@ -734,6 +735,15 @@ const PLUS = (() => {
       const alt = p.stk || 0, ekA = p.ek;
       if(!s || s <= 0) return {leer:true};
       if(!k || k <= 0) return {err:"Bitte den Kurs je Stück eintragen."};
+      if(man){   // Position ohne Börsenkurs (z. B. nicht börsennotierte Firma): Wert und Einstand in Euro mitführen
+        const w = p.manuell || 0, ein = p.einstand, betrag = s * k;
+        if(nkArt === "kauf") return {s, k, g, man:true, wert: w + betrag, einstand: (ein || 0) + betrag + g, stk: p.stk != null ? p.stk + s : null};
+        const anteil = p.stk > 0 ? s / p.stk : (w > 0 ? betrag / w : 1);
+        if(anteil > 1 + 1e-9) return {err: p.stk > 0 ? `Du hast nur ${stkF(p.stk)} Stück.` : "Der Verkaufsbetrag ist größer als der eingetragene Wert."};
+        const a = Math.min(1, anteil);
+        return {s, k, g, man:true, wert: w * (1 - a), einstand: ein != null ? ein * (1 - a) : null, stk: p.stk != null ? p.stk - s : null,
+          gv: ein != null ? betrag - g - ein * a : null, rest: 1 - a};
+      }
       if(nkArt === "kauf"){
         const n = alt + s, ekFehlt = ekA == null && alt > 0;
         return {s, k, g, stk:n, ek: ekFehlt ? null : (alt * (ekA || 0) + s * k + g) / n, ekFehlt};
@@ -743,6 +753,7 @@ const PLUS = (() => {
     };
     const nkVor = () => { const e = $("#nk-vor"); if(!e) return; const r = nkRechne(); if(r.leer) return;
       if(r.err){ e.innerHTML = `<span style="color:var(--down)">${esc(r.err)}</span>`; return; }
+      if(r.man){ e.innerHTML = `Danach: Wert <b>${E(r.wert,2)}</b>${r.einstand!=null?` · Einstand <b>${E(r.einstand,2)}</b>`:""}${r.stk!=null?` · ${stkF(r.stk)} Stück`:""}${nkArt==="verkauf"&&r.gv!=null?` · Gewinn/Verlust dieses Verkaufs: <b class="${r.gv>=0?"up":"down"}">${Es(r.gv,2)}</b>`:""}${nkArt==="verkauf"&&r.rest<=1e-9?"<br>Damit ist alles verkauft – die Position wird entfernt.":""}`; return; }
       e.innerHTML = nkArt === "kauf"
         ? `Danach: <b>${stkF(r.stk)} Stück</b> · Einstand Ø <b>${r.ek!=null?F.n(r.ek,2)+" €":"–"}</b>${p.ek!=null?` (vorher ${F.n(p.ek,2)} €)`:""}${r.ekFehlt?`<br><span style="color:var(--warn)">Für die bisherigen Stücke fehlt der Einstandskurs – trag ihn oben ein, dann rechnet die App den Durchschnitt.</span>`:""}`
         : `Danach: <b>${stkF(r.stk)} Stück</b> · Einstand bleibt ${p.ek!=null?F.n(p.ek,2)+" €":"–"}${r.gv!=null?` · Gewinn/Verlust dieses Verkaufs: <b class="${r.gv>=0?"up":"down"}">${Es(r.gv,2)}</b>`:""}${r.stk<=1e-9?"<br>Damit ist alles verkauft – die Position wird entfernt.":""}`; };
@@ -752,9 +763,11 @@ const PLUS = (() => {
     $("#nk-save")&&($("#nk-save").onclick = async () => {
       const r = nkRechne(); if(r.leer) return toast("Bitte die Stückzahl eintragen."); if(r.err) return toast(r.err);
       const b = $("#nk-save");
-      if(r.stk <= 1e-9 && b.dataset.sure !== "1"){ b.dataset.sure = "1"; b.textContent = "Alles verkauft – Position entfernen?"; return; }
+      const alles = r.man ? r.rest != null && r.rest <= 1e-9 : r.stk <= 1e-9;
+      if(alles && b.dataset.sure !== "1"){ b.dataset.sure = "1"; b.textContent = "Alles verkauft – Position entfernen?"; return; }
       p.kaeufe = (p.kaeufe || []).concat({d:$("#nk-d").value || new Date().toISOString().slice(0,10), art:nkArt, stk:r.s, kurs:Math.round(r.k*10000)/10000, geb:r.g||undefined});
-      if(r.stk <= 1e-9) P.pf.positionen = P.pf.positionen.filter(x=>x.id!==p.id);
+      if(alles) P.pf.positionen = P.pf.positionen.filter(x=>x.id!==p.id);
+      else if(r.man){ p.manuell = Math.round(r.wert*100)/100; if(r.einstand != null) p.einstand = Math.round(r.einstand*100)/100; if(r.stk != null) p.stk = Math.round(r.stk*1e6)/1e6; }
       else { p.stk = Math.round(r.stk*1e6)/1e6; if(r.ek != null) p.ek = Math.round(r.ek*10000)/10000; }
       b.disabled = true;
       if(await save(nkArt === "kauf" ? "Kauf eingetragen" : "Verkauf eingetragen")){ closeDetail(); renderDepot(); } else b.disabled = false;
