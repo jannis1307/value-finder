@@ -76,6 +76,8 @@ nicht im Repo, sondern bei Cloudflare (nur mit Cloudflare-Zugang änderbar). Off
 - Namenssuche `finde()`: Ticker → Spitznamen-Tabelle `SPITZ` (TSMC, Google, Aramco, VW, Telekom …) → Wörter →
   kompakter Vergleich (AT&T, 3M, L'Oréal). `namePasst()` verhindert Fehltreffer („Space“ ≠ Extra Space Storage).
   Nicht gefunden → private Firma über Wikidata (z. B. SpaceX, Bosch).
+- **Logo/Titel oben antippen = zurück** (schließt offenes Fenster, sonst Schritt zurück, am Anfang Startseite) – Code in plus6.js bei `geraet.get("start")`.
+- **Branchen-Lieferkette** `web/wertkette.json` (89 Yahoo-Branchen → typische Lieferanten-/Kunden-Branchen, deckt 834/978 Aktien): SPLC zeigt darunter die größten Firmen dieser Branchen, klar als „branchentypisch“ beschriftet.
 - Lieferketten = `web/lieferketten.json` (zuerst, kuratiert, ohne Umsatzanteile) + Wikidata (nur Einträge mit n ≥ 2).
   Händler (Walmart, Target, Home Depot …) haben bei Wikidata nichts → dort von Hand ergänzen. Fehlt Jannis eine Firma
   oder Beziehung: in `lieferketten.json` ergänzen (`[Lieferant, "TICKER|TICKER2", Kunde, Ticker, "was"]`).

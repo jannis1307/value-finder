@@ -100,5 +100,6 @@
 ["Stanley Black & Decker", "SWK", "Lowe's", "LOW", "Werkzeuge"],
 ["Whirlpool", "WHR", "Lowe's", "LOW", "Haushaltsgeräte"],
 ["Scotts Miracle-Gro", "SMG", "Home Depot", "HD", "Dünger und Gartenprodukte"],
-["Scotts Miracle-Gro", "SMG", "Lowe's", "LOW", "Dünger und Gartenprodukte"]
+["Scotts Miracle-Gro", "SMG", "Lowe's", "LOW", "Dünger und Gartenprodukte"],
+["Kioxia", "", "Sandisk", "SNDK", "NAND-Flash-Wafer aus den gemeinsamen Werken (Joint Venture in Japan)"]
 ]}

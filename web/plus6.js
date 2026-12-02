@@ -784,6 +784,15 @@ html.p6-blur #main :is(.px,.big2,.big3,.v,.hv,.kvrow b,.tbl td:not(:first-child)
   designSetzen();
   if(geraet.get("verbergen", false)) document.documentElement.classList.add("p6-blur");
   { const start = geraet.get("start", ""); if(start && !location.hash) history.replaceState(null, "", location.pathname + location.search + "#" + start); }
+  // Logo/Titel oben antippen = zurück (in der Home-Bildschirm-App gibt es keinen Zurück-Knopf).
+  // Gibt es in dieser Sitzung keinen Schritt zurück mehr, geht es zur Startseite.
+  { let schritte = 0; window.addEventListener("hashchange", () => { if(!window._vfZurueck) schritte++; window._vfZurueck = false; });
+    const zurueck = () => {
+      const offen = document.getElementById("ov"); if(offen && offen.classList.contains("open") && typeof closeDetail === "function"){ closeDetail(); return; }   // offenes Fenster zuerst schließen
+      if(schritte > 0){ schritte--; window._vfZurueck = true; history.back(); }
+      else { const ziel = geraet.get("start", "") || "chancen"; if(location.hash.replace("#","") !== ziel) location.hash = ziel; window.scrollTo({top:0, behavior:"smooth"}); }
+    };
+    document.querySelectorAll("header .logo, header h1").forEach(e => { e.style.cursor = "pointer"; e.setAttribute("role", "button"); e.setAttribute("title", "Zurück"); e.addEventListener("click", zurueck); }); }
   // Kopfzeile: Beträge verbergen + Einstellungen
   function kopfKnoepfe(){
     const r = document.getElementById("reload"); if(!r || document.getElementById("p6-eye")) return;
@@ -1663,6 +1672,20 @@ const PLUS7 = (() => {
       ${(a.insider||[]).length?`<h4>Insider-Bestände</h4><table><tr><th>Name</th><th>Rolle</th><th>Stück</th><th>Letzte Aktion</th></tr>${a.insider.map(x=>`<tr><td>${esc(x.name)}</td><td class="mut">${esc(x.rolle||"")}</td><td>${GR(x.stueck)}</td><td class="mut">${esc(x.letzte||"")} ${esc(x.stand||"")}</td></tr>`).join("")}</table>`:""}
       <div class="mut" style="margin-top:6px">Quellen: Yahoo Finance (Pflichtmeldungen, meist Quartalsstand), Wikidata</div>`;
   }
+  // ---------- Branchen-Wertschöpfungskette (web/wertkette.json): wenn zu einer Firma keine einzelnen Lieferbeziehungen
+  // erfasst sind, zeigt SPLC wenigstens, aus welchen Branchen typischerweise eingekauft / an welche verkauft wird
+  let WK = null;
+  async function ladeWK(){ if(WK) return WK; try{ const r = await fetch("wertkette.json?v=" + (new Date().toISOString().slice(0,10))); WK = r.ok ? await r.json() : {ketten:{}}; }catch(e){ WK = {ketten:{}}; } return WK; }
+  async function branchenKette(s){
+    const W = await ladeWK(), k = s && s.i && (W.ketten||{})[s.i]; if(!k) return "";
+    const top = ind => { const n = new Set();   // je Firma nur einmal (Alphabet hat GOOGL und GOOG)
+      return (DATA.stocks||[]).filter(x => x.i === ind && x.t !== s.t).sort((a,b) => (b.mcap_eur||0) - (a.mcap_eur||0))
+        .filter(x => { const k = String(x.n).toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 12); if(n.has(k)) return false; n.add(k); return true; }).slice(0, 4); };
+    const block = (L, titel) => (L||[]).length ? `<h4>${titel}</h4><div class="scroll"><table>${L.map(ind => { const f = top(ind);
+      return `<tr><td class="mut">${esc(ind)}</td><td style="white-space:normal;text-align:left">${f.length ? f.map(x=>`<a data-vt="${esc(x.t)} SPLC">${esc(x.n)}</a>`).join(", ") : "–"}</td></tr>`; }).join("")}</table></div>` : "";
+    const h = block(k.ein, "Typische Lieferanten-Branchen") + block(k.aus, "Typische Kunden-Branchen");
+    return h ? `${h}<div class="mut" style="white-space:normal;font-size:11px">Branchentypisch (${esc(s.i)}), nicht für genau diese Firma belegt – gezeigt werden die größten Firmen der jeweiligen Branche im Scanner.</div>` : "";
+  }
   async function REL(s, d, nurKette=false){
     const n = (d && d.netz) || {}, m = await mitKette(s, (d && d.netz2) || {}), g = m.lei_register || {};
     const hin = t => `<div class="mut" style="white-space:normal">${t}</div>`;
@@ -1698,6 +1721,7 @@ const PLUS7 = (() => {
     return `${kopf(s)}
       ${netzGrafik(s, n, m, nurKette, true)}
       ${nurKette ? kette : kette + konzern}${leer}
+      ${nurKette && !s.privat ? await branchenKette(s) : ""}
       ${!nurKette && !hatKette && sammelt && hatAlles ? hin("Kunden und Lieferanten werden noch gesammelt.") : ""}
       ${gemein}
       ${!nurKette && P2.length?`<h4>Gleiche Branche (${esc(s.grp)})</h4><div>${P2.map(x=>`<span class="tag"><a data-vt="${esc(x.t)} DES">${esc(x.n)}</a></span>`).join("")}</div>`:""}
