@@ -774,7 +774,7 @@ const PLUS6 = (() => {
   css2.textContent = `
 html.th-light{color-scheme:light;--bg:#f5f6f8;--card:#fff;--ink:#14191f;--mut:#677281;--line:#e4e7ec;--soft:#f0f2f5;--acc:#0e9f8a;--acc-soft:#e3f5f2;--up:#0f9d58;--down:#d93a3a;--warn:#b26a00;--warn-soft:#fff4e0;--down-soft:#fdeceb;--up-soft:#e6f6ec;--shadow:0 1px 2px rgba(16,24,40,.06),0 1px 3px rgba(16,24,40,.08)}
 html.th-dark{color-scheme:dark;--bg:#0f1720;--card:#17212b;--ink:#e8edf2;--mut:#8b97a6;--line:#26323f;--soft:#1d2833;--acc:#2cc7ae;--acc-soft:#123a35;--up:#3ccf7e;--down:#ff6b6b;--warn:#f0a73a;--warn-soft:#3a2c14;--down-soft:#3b1d20;--up-soft:#15342a;--shadow:none}
-html.p6-blur #main :is(.px,.big2,.big3,.v,.hv,.kvrow b,.tbl td:not(:first-child),.mini b,.icl-m small,.p6bars b,.dc-t,.dsum .sub,.g b){filter:blur(7px);transition:filter .15s}
+html.p6-blur #main :is(.px,.big2,.big3,.v,.hv,.kvrow b,.tbl td:not(:first-child),.mini b,.icl-m small,.p6bars b,.dc-t,.lc-t,.dsum .sub,.g b){filter:blur(7px);transition:filter .15s}
 .p6set .kvrow{align-items:center}.p6set select.inl{width:auto;min-width:140px}
 .p6chk{display:grid;grid-template-columns:22px 1fr auto;gap:8px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line)}.p6chk:last-child{border-bottom:0}`;
   document.head.appendChild(css2);

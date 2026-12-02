@@ -110,6 +110,8 @@ Prüfen: `document.documentElement.scrollWidth` muss auf jeder Seite = 390 sein.
 **iPad (02.12.2026):** Die App-Regeln (Leiste unten, Abstand zur Statusleiste, 16-px-Eingaben) gelten für
 `(max-width:700px), (pointer:coarse) and (hover:none)` – also auch fürs iPad; iPad-Extras im Block `(min-width:701px) and
 (pointer:coarse)`. Chancen-Liste ab 760 px Touch zweispaltig, Heatmap im Hochformat bis zur freien Bildschirmhöhe. Computer unverändert.
+Installierte App: iOS zeichnet den Streifen unter der Statusleiste unscharf → `@media (display-mode: standalone)` Kopf `safe-area + 22px`.
+**Depot-Chart 1T** = `liveChart` in plus.js (getquin-Stil): Zeitachse 0–24 Uhr, Linie endet bei „jetzt“, gestrichelte Vortagslinie, keine Fläche/Achse, Antippen zeigt Uhrzeit/Wert/Abstand zum Vortag.
 
 **Morgen-Check (geplante Aufgabe „Value Finder Morgencheck“, 7:34 Uhr):** liest nur. Am 26.11. meldete er fälschlich
 „Scanner hängt seit 23.11.“ – sein Abruf-Werkzeug lieferte alte Zwischenstände. Seitdem: URLs immer mit `?x=<Zeit>`,

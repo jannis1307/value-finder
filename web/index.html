@@ -191,6 +191,11 @@ nav a{font-size:13.5px;white-space:nowrap}
   .filters{display:flex}.filters input[type=search]{grid-column:auto}.filters select{width:auto}
   h1{font-size:20px}
 }
+/* Installierte App (Home-Bildschirm): iOS zeichnet den Bereich direkt unter der Statusleiste weich (Unschärfe-Kante).
+   Kopf etwas tiefer, damit Titel und Knöpfe scharf bleiben (beobachtet Dez. 2026 auf iPhone und iPad). */
+@media (display-mode: standalone) and (pointer:coarse){
+  header{padding-top:calc(env(safe-area-inset-top) + 22px)}
+}
 /* Finger statt Maus: größere Tippflächen, keine winzige Schrift */
 @media (pointer:coarse){
   html .seg a,html .fseg a{padding:7px 10px}

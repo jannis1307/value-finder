@@ -428,6 +428,48 @@ const PLUS = (() => {
       d.push([new Date(t).toISOString(), v]); }
     return d.length >= 2 ? {d, vt} : null;
   }
+  // ---------- 1T wie bei getquin: Zeitachse über den ganzen Tag (0–24 Uhr), Linie endet bei „jetzt“,
+  // gestrichelte Vortageslinie, keine Fläche/Gitter; Finger auf dem Chart zeigt Uhrzeit, Wert und Abstand zum Vortag
+  const LC = {}; let lcN = 0;
+  function liveChart(k){
+    const t0 = new Date(); t0.setHours(0,0,0,0); const T0 = t0.getTime(), T1 = T0 + 864e5;
+    const pk = k.d.map(([t,v])=>[new Date(t).getTime(), v]).filter(p=>p[0] >= T0 && p[0] <= T1 && isFinite(p[1]));
+    if(pk.length < 2 || !(k.vt > 0)) return null;
+    const vals = pk.map(p=>p[1]).concat(k.vt); let mn = Math.min(...vals), mx = Math.max(...vals);
+    const pad = (mx-mn)*0.15 || mx*0.002 || 1; mn -= pad; mx += pad;
+    const w = 1000, h = 210, X = t => (t-T0)/(T1-T0)*w, Y = v => (1-(v-mn)/(mx-mn))*h;
+    const last = pk.at(-1), c = last[1] >= k.vt ? "var(--up)" : "var(--down)", id = "lc"+(++lcN);
+    LC[id] = {pk, vt:k.vt, T0, T1, mn, mx, h};
+    return `<div class="lchart" data-lc="${id}" style="position:relative;height:${h}px;margin-top:6px;touch-action:pan-y;cursor:crosshair">
+      <svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" width="100%" height="${h}" style="display:block;overflow:visible">
+        <line x1="0" x2="${w}" y1="${Y(k.vt).toFixed(1)}" y2="${Y(k.vt).toFixed(1)}" stroke="var(--mut)" stroke-opacity=".7" stroke-width="1.3" stroke-dasharray="2 5" vector-effect="non-scaling-stroke"/>
+        <polyline points="${pk.map(p=>X(p[0]).toFixed(1)+","+Y(p[1]).toFixed(1)).join(" ")}" fill="none" stroke="${c}" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>
+        <line class="lc-l" x1="0" x2="0" y1="0" y2="${h}" stroke="var(--ink)" stroke-opacity=".3" stroke-width="1" vector-effect="non-scaling-stroke" style="display:none"/></svg>
+      <span class="lc-jetzt" style="position:absolute;left:${(X(last[0])/w*100).toFixed(2)}%;top:${Y(last[1]).toFixed(1)}px;width:9px;height:9px;border-radius:50%;background:${c};transform:translate(-50%,-50%);box-shadow:0 0 0 4px color-mix(in srgb,${c} 25%,transparent)"></span>
+      <span class="lc-p" style="position:absolute;width:10px;height:10px;border-radius:50%;border:2px solid var(--card);transform:translate(-50%,-50%);display:none;pointer-events:none"></span>
+      <div class="lc-t" style="position:absolute;top:-4px;display:none;pointer-events:none;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:6px 10px;font-size:12px;line-height:1.45;box-shadow:0 4px 14px rgba(0,0,0,.15);white-space:nowrap;z-index:2"></div></div>
+      <div style="display:flex;justify-content:space-between;color:var(--mut);font-size:11px;margin-top:4px">${["0","6","12","18","24"].map(x=>`<span>${x} Uhr</span>`).join("")}</div>
+      <div class="sub" style="margin-top:4px">Gestrichelt: Wert zum Vortagsschluss (${E(k.vt)})</div>`;
+  }
+  function lcZeig(el, clientX){
+    const o = LC[el.dataset.lc]; if(!o) return;
+    const R = el.getBoundingClientRect(), fx = Math.min(1, Math.max(0, (clientX-R.left)/R.width)), t = o.T0 + fx*(o.T1-o.T0);
+    let i = 0; while(i+1 < o.pk.length && o.pk[i+1][0] <= t) i++;          // letzter Punkt bis zu dieser Uhrzeit
+    if(t < o.pk[0][0]) i = 0;
+    const [ti, v] = o.pk[i], xv = (ti-o.T0)/(o.T1-o.T0), d = v - o.vt, c = d >= 0 ? "var(--up)" : "var(--down)";
+    const l = el.querySelector(".lc-l"); l.setAttribute("x1", xv*1000); l.setAttribute("x2", xv*1000); l.style.display = "";
+    const p = el.querySelector(".lc-p"); p.style.left = (xv*100)+"%"; p.style.top = ((1-(v-o.mn)/(o.mx-o.mn))*o.h)+"px"; p.style.background = c; p.style.display = "";
+    const tt = el.querySelector(".lc-t");
+    tt.innerHTML = `<b>${zeitTxt(ti)} Uhr</b> · ${E(v,2)}<br><b style="color:${c}">${d>=0?"+":""}${E(d,2)} (${F.p(v/o.vt-1,2)})</b> zum Vortag`;
+    tt.style.display = ""; const tw = tt.offsetWidth, px = xv*R.width;
+    tt.style.left = Math.min(R.width - tw, Math.max(0, px - tw/2)) + "px"; tt.style.top = (-tt.offsetHeight - 6) + "px";
+  }
+  function lcAus(el){ ["lc-l","lc-p","lc-t"].forEach(k=>{ const x = el.querySelector("."+k); if(x) x.style.display = "none"; }); }
+  const lcVon = ev => ev.target && ev.target.closest ? ev.target.closest(".lchart") : null;
+  document.addEventListener("mousemove", ev => { const el = lcVon(ev); document.querySelectorAll(".lchart").forEach(x=>{ if(x!==el) lcAus(x); }); if(el) lcZeig(el, ev.clientX); });
+  document.addEventListener("touchstart", ev => { const el = lcVon(ev); document.querySelectorAll(".lchart").forEach(x=>{ if(x!==el) lcAus(x); }); if(el) lcZeig(el, ev.touches[0].clientX); }, {passive:true});
+  document.addEventListener("touchmove", ev => { const el = lcVon(ev); if(el) lcZeig(el, ev.touches[0].clientX); }, {passive:true});
+  document.addEventListener("touchend", () => document.querySelectorAll(".lchart").forEach(lcAus), {passive:true});
   function entwicklungBox(D, S){
     if(!D || !S || typeof PLUS2 === "undefined") return "";
     const TX = D.tx && (D.tx.daten||[]).length >= 2 ? D.tx : null;
@@ -436,7 +478,7 @@ const PLUS = (() => {
     const leer = t => `<div class="box"><h3>Entwicklung ${seg}</h3><div class="sub" style="padding:24px 0;text-align:center;white-space:normal">${t}</div></div>`;
     // Anzeige-Optionen (Standard: aus) – Vortageslinie und Wert-Schild am rechten Rand
     const eo = Object.assign({vt:false, wert:false, inv:true, msci:false}, st.get("eopt", {}));
-    const opts = `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${[["vt","Vortag-Linie", r==="1T"],["inv","Investiert-Linie", r!=="1T"],["msci","MSCI-Vergleich", !["1T","1W"].includes(r)],["wert","Wert am Rand", true]].filter(x=>x[2]).map(([k,t])=>
+    const opts = `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${[["vt","Vortag-Linie", false],["inv","Investiert-Linie", r!=="1T"],["msci","MSCI-Vergleich", !["1T","1W"].includes(r)],["wert","Wert am Rand", true]].filter(x=>x[2]).map(([k,t])=>
       `<a data-eo="${k}" role="button" style="font-size:12px;padding:3px 10px;border-radius:999px;cursor:pointer;user-select:none;background:${eo[k]?"var(--ink)":"var(--soft)"};color:${eo[k]?"var(--card)":"var(--mut)"}">${eo[k]?"✓ ":""}${t}</a>`).join("")}</div>`;
     const jetztInv = TX ? TX.eingezahlt.at(-1) : null;
     // Die Transaktions-Rechnung kennt manuell bewertete Positionen (Anleihen, ELTIF) nicht und nutzt Schlusskurse:
@@ -447,7 +489,9 @@ const PLUS = (() => {
     if(r === "1T"){
       const k = tagesKurve(D);
       if(!k) return leer("Heute gibt es noch keinen Tagesverlauf – L&S handelt ab 7:30 Uhr. Die Kurve füllt sich, solange die App offen ist und Kurse kommen.");
-      html = PLUS2.chart(k.d, null, null, {key:"ent1t", name:"Depot", ranges:[], range:"Max", dlab: tagZeit, flab: zeitTxt, ref: eo.vt ? {v: k.vt, label:"Vortag"} : null, basis: k.vt, ohneWert: !eo.wert});
+      html = liveChart(k);
+      if(!html) return leer("Heute gibt es noch keinen Tagesverlauf – L&S handelt ab 7:30 Uhr.");
+      return `<div class="box"><h3>Entwicklung ${seg}</h3>${html}</div>`;   // 1T: schlicht wie getquin, ohne Zusatzschalter
     } else if(r === "1W"){
       const ab = Date.now() - 7*864e5, I = (D.intraday||[]).filter(x=>new Date(x[0]) >= ab && x[1] > 0);
       let pkt = I.map(x=>[x[0], x[1], x[2]]);
