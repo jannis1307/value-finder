@@ -95,7 +95,9 @@ const PLUS4 = (() => {
       <div class="hx" id="hm"></div><div class="hx-tip" id="hx-tip" hidden></div>
       <div class="hmleg">${[-1,-0.5,0,0.5,1].map(f=>`<span style="background:${farbe(f*SKALA[hmMode],SKALA[hmMode])}">${f>0?"+":""}${nf(SKALA[hmMode]*f*100>=10||SKALA[hmMode]*f*100<=-10?0:1).format(SKALA[hmMode]*f*100)} %</span>`).join("")}</div>
       <div class="hint">${hmAnsicht==="depot"?"Größe = Wert deiner Position":"Größe = Börsenwert"}, Farbe = ${hmMode==="kauf"?"Gewinn/Verlust seit Kauf (gegenüber deinem Einstand, ohne Dividenden; grau = Einstand fehlt)":"Kursentwicklung"}. Tippe auf eine Kachel für Details.${hmAnsicht==="markt"&&hatDepot?" Deine Aktien haben einen weißen Rahmen.":""}</div>`;
-    const el = $("#hm"), W = Math.floor(el.clientWidth), H = Math.round(W < 600 ? W*1.55 : Math.min(W*0.6, 760)); el.style.height = H+"px";
+    // Höhe: Handy hoch; Tablet/Computer: mindestens 60 % der Breite, im Hochformat (iPad) bis zur freien Bildschirmhöhe
+    const el = $("#hm"), W = Math.floor(el.clientWidth), frei = innerHeight - el.getBoundingClientRect().top - 150;
+    const H = Math.round(W < 600 ? W*1.55 : Math.max(Math.min(W*0.6, 760), Math.min(frei, W*1.4))); el.style.height = H+"px";
     const S = hmDaten(), sek = {};
     S.forEach(s=>{ (sek[s.s]=sek[s.s]||[]).push(s); });
     const gruppen = Object.entries(sek).map(([k,L])=>({k, v:L.reduce((a,s)=>a+s.gr,0), L})).sort((a,b)=>b.v-a.v);

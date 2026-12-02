@@ -160,8 +160,8 @@ nav a{font-size:13.5px;white-space:nowrap}
 @media (max-width:480px){nav a{font-size:12.5px;padding:8px 1px}.badge{margin-left:2px;min-width:16px;padding:0 4px}}
 .dsum>div{min-width:0}
 
-/* ---------- Handy: Tab-Leiste unten wie in iOS-Apps, kompakter Kopf, kein Zoom beim Tippen ---------- */
-@media (max-width:700px){
+/* ---------- Handy + iPad (Touch): Tab-Leiste unten wie in iOS-Apps, Abstand zur Statusleiste, kein Zoom beim Tippen ---------- */
+@media (max-width:700px), (pointer:coarse) and (hover:none){
   nav#nav{position:fixed;left:0;right:0;bottom:0;z-index:45;margin:0;border-radius:0;gap:0;padding:5px 4px calc(5px + env(safe-area-inset-bottom));
     background:var(--card);background:color-mix(in srgb,var(--card) 90%,transparent);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);border-top:1px solid var(--line)}
   nav#nav a{display:flex;flex-direction:column;align-items:center;gap:3px;padding:4px 0 2px;font-size:10.5px;font-weight:600;letter-spacing:.01em;background:none;box-shadow:none;-webkit-tap-highlight-color:transparent}
@@ -183,6 +183,13 @@ nav a{font-size:13.5px;white-space:nowrap}
   .sheet{padding-bottom:calc(30px + env(safe-area-inset-bottom))}
   .sheet::before{content:"";display:block;width:40px;height:5px;border-radius:3px;background:var(--line);margin:-6px auto 10px}
   .sheet.zieht{transition:none!important}
+}
+/* ---------- iPad: wie am iPhone, aber Leiste mittig (nicht über 1.000 px verteilt) und Filter in einer Zeile ---------- */
+@media (min-width:701px) and (pointer:coarse) and (hover:none){
+  nav#nav{justify-content:center}
+  nav#nav a{flex:0 1 150px;font-size:11.5px}
+  .filters{display:flex}.filters input[type=search]{grid-column:auto}.filters select{width:auto}
+  h1{font-size:20px}
 }
 /* Finger statt Maus: größere Tippflächen, keine winzige Schrift */
 @media (pointer:coarse){

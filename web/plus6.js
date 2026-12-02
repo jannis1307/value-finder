@@ -35,6 +35,7 @@ const PLUS6 = (() => {
 .list .row>div{min-width:0}.list .row .sub{overflow:hidden;text-overflow:ellipsis}
 .p6v .sub{white-space:normal}.p6v .p6big>div{min-width:0}.p6v .tbl{display:block;overflow-x:auto;white-space:nowrap}
 @media(max-width:700px){#main .kvrow .sub{white-space:normal}#main .tbl{display:block;overflow-x:auto;max-width:100%}}
+@media(min-width:760px) and (pointer:coarse) and (hover:none){#main .list{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:start}}
 @media(min-width:1000px){.wrap{max-width:1240px}#main .list{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:start}
 .p6set{columns:2;column-gap:14px}.p6set>*{break-inside:avoid;display:inline-block;width:100%;margin-top:0;margin-bottom:12px}.p6set>:first-child{column-span:all}
 .sheet{max-width:880px}}

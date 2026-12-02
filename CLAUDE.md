@@ -107,6 +107,9 @@ Achtung: Die App committet selbst (Depot-Änderungen vom Handy) – vor dem Push
 „schwebt“ die untere Tab-Leiste mitten im Bild und rechts ist alles leer. Schutz: `#main{overflow-x:clip}` und
 `viewport-fit=cover` in index.html – nicht entfernen. Bei Flex-Zeilen mit langen Namen `min-width:0` setzen.
 Prüfen: `document.documentElement.scrollWidth` muss auf jeder Seite = 390 sein.
+**iPad (02.12.2026):** Die App-Regeln (Leiste unten, Abstand zur Statusleiste, 16-px-Eingaben) gelten für
+`(max-width:700px), (pointer:coarse) and (hover:none)` – also auch fürs iPad; iPad-Extras im Block `(min-width:701px) and
+(pointer:coarse)`. Chancen-Liste ab 760 px Touch zweispaltig, Heatmap im Hochformat bis zur freien Bildschirmhöhe. Computer unverändert.
 
 **Morgen-Check (geplante Aufgabe „Value Finder Morgencheck“, 7:34 Uhr):** liest nur. Am 26.11. meldete er fälschlich
 „Scanner hängt seit 23.11.“ – sein Abruf-Werkzeug lieferte alte Zwischenstände. Seitdem: URLs immer mit `?x=<Zeit>`,
