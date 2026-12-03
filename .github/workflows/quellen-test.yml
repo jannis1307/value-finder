@@ -1,0 +1,34 @@
+name: Quellen-Test
+
+# Nur von Hand: prüft, ob neue Datenquellen von GitHub aus erreichbar sind und wie ihre Daten aussehen.
+# Gibt nur öffentliche Marktdaten aus, nichts aus dem Depot.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: OpenInsider (Insiderkäufe aus SEC Form 4)
+        run: |
+          python3 - <<'PY'
+          import re, urllib.request
+          for url in ["http://openinsider.com/screener?s=&fd=30&xp=1&xs=1&cnt=100&page=1", "http://openinsider.com/screener?s=KO&fd=730&xp=1&xs=1&cnt=100"]:
+              try:
+                  req = urllib.request.Request(url, headers={"User-Agent": "ValueFinder/1.0 (private, non-commercial)"})
+                  t = urllib.request.urlopen(req, timeout=40).read().decode("utf-8", "ignore")
+                  m = re.search(r'<table[^>]*class="tinytable"[^>]*>(.*?)</table>', t, re.S)
+                  print("==", url, "Länge", len(t), "Tabelle", bool(m))
+                  if m:
+                      print([re.sub(r"<[^>]+>", "", x).strip() for x in re.findall(r"<th[^>]*>(.*?)</th>", m.group(1), re.S)])
+                      rows = re.findall(r"<tr[^>]*>(.*?)</tr>", m.group(1), re.S)
+                      for r in rows[1:4]:
+                          print([re.sub(r"<[^>]+>", "", c).strip() for c in re.findall(r"<td[^>]*>(.*?)</td>", r, re.S)])
+                      print(len(rows) - 1, "Zeilen")
+              except Exception as e:
+                  print("==", url, "Fehler", type(e).__name__, e)
+          PY
