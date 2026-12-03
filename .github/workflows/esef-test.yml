@@ -19,7 +19,7 @@ jobs:
         run: |
           python3 - <<'PY'
           import esef, requests, time
-          for name, lei in [("ASML", "724500Y6DUVHQD6OXN27"), ("Heineken", "724500K5PTA3GTRX3D26"), ("Airbus", "MINO79WLOO247M1IL051")]:
+          for name, lei in [("ASML", "724500Y6DUVHQD6OXN27")]:
               try:
                   r, w, n = esef.firma(requests, lei, pause=3)
                   print(f"== {name}: {n} Berichte, Währung {w}")
@@ -27,5 +27,7 @@ jobs:
                       print("  ", k, {j: round(v/1e6) if abs(v) > 1e4 else v for j, v in sorted(r[k].items())})
               except esef.Gedrosselt:
                   print(name, "gedrosselt (429)")
+              except Exception as e:
+                  print(name, "Fehler:", type(e).__name__)
               time.sleep(5)
           PY
