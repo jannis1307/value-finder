@@ -50,7 +50,7 @@ Job `lebenszeichen` (Mo 4:41 UTC) hält die Zeitpläne (Scanner + Wächter) akti
 | `kurse.py` | Intraday-/Tagesreihen → `web/k/…` |
 | `extras.py` | Quartalszahlen-Termine + Reaktion (Push nach Zahlen, auch für Merkliste: Schalter `quartal_merkliste`), Wirtschaftskalender, „Was wäre wenn“ |
 | `terminal.py` | Terminal-Daten je Aktie → `web/terminal/<Ticker>.json` + `index.json` (Profil, Aktionäre, Netz aus Wikidata: Kunden/Lieferanten über Produkte, `netz2` Version v=3; GLEIF-Register; Logos) |
-| `superinvestoren.py` | 13F-Daten (Buffett, Fundsmith, Akre, Markel, Gates, Himalaya, Baupost, Polen, Giverny, Lindsell, Russo, DJCO …) → `web/terminal/guru.json` |
+| `superinvestoren.py` | 13F-Daten von **50 Fonds** (Buffett, Fundsmith, Akre, Markel, Pabrai, Sequoia, TCI, Greenblatt, Marks, Icahn, Dalio … – Liste `FONDS`, Nummern bei 13f.info geprüft) → `web/terminal/guru.json`. SEC sperrt Actions → automatisch **13f.info** (`/manager/<CIK>`, `/data/13f/<acc>`; robots erlaubt; liefert Ticker mit). Je Fonds alle 20 Std. geprüft, 90 s pro Lauf. Fonds > 120 Tage ohne Meldung werden ausgeblendet |
 | `ipo.py` | Börsengänge → `web/ipos*.json` |
 | `pruefung.py` | Gesundheitscheck/Hinweise in der App (z. B. „Superinvestoren-Daten veraltet“ ab 140 Tagen) |
 | `selbsttest.py` | bricht den Lauf ab, bevor eine kaputte Website live geht (JS-Syntax, JSON, CSP, ≥100 Aktien, ≥80 % mit Kurs, keine Klartext-Depotdateien) |
@@ -140,6 +140,7 @@ Regressionstest: `python scanner.py --demo` in einer Kopie vor/nach vergleichen 
 Für UI-Änderungen: Mock-Seite mit Testdaten (data.json, terminal/*.json, f/*.json) lokal per `python3 -m http.server`
 und Playwright laden, Handy-Breite 390 px prüfen (nichts breiter als der Bildschirm, kein „undefined/NaN/null“).
 
+**Superinvestoren:** laufen seit 03.12.2026 automatisch über 13f.info (kein Seed/MacBook mehr nötig). Alter Weg nur als Reserve:
 **Superinvestoren aktualisieren** (Jannis sagt „Superinvestoren aktualisieren“; nächster Termin ab ca. 17. Feb. 2027,
 13F-Frist 45 Tage nach Quartalsende): Die SEC sperrt GitHub-Actions-IPs (HTTP 403) – `superinvestoren.py` bricht dann
 sauber ab und nutzt `sec_13f_seed.json.gz`. Den Seed baut man außerhalb von Actions: EDGAR-Atom-Feed je Fonds
@@ -153,7 +154,6 @@ nächsten Läufen nach und nach.
 ## 6. Offene Punkte (Stand 24.11.2026)
 - Bei einigen Depot-Positionen fehlen Einstandskurse – **Jannis fragen**, nicht raten.
 - Ziele für die „Umlenker“-Funktion mit Jannis klären.
-- Superinvestoren-Seed jährlich bzw. quartalsweise erneuern (siehe oben).
 - Cloudflare-Worker `vf-kurse`: CPU-Zeit beobachten.
 
 ## 7. Was er bisher wollte (Richtung)

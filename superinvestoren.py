@@ -40,6 +40,44 @@ FONDS = [
     ("lindsell", 1484150, "Lindsell Train", "Nick Train", "LINDSELL"),
     ("russo", 860643, "Gardner Russo & Quinn", "Tom Russo", "RUSSO"),
     ("djco", 783412, "Daily Journal", "Charlie Mungers frühere Firma", "DAILY JOURNAL"),
+    # Erweiterung Dez. 2026 (Nummern einzeln bei 13f.info geprüft)
+    ("pabrai", 1549575, "Dalal Street", "Mohnish Pabrai", "DALAL"),
+    ("ruane", 1720792, "Ruane, Cunniff & Goldfarb", "Sequoia Fund", "RUANE"),
+    ("semper", 1115373, "Semper Augustus", "Christopher Bloomstran", "SEMPER"),
+    ("tweedy", 732905, "Tweedy, Browne", "Value-Klassiker (Graham-Schule)", "TWEEDY"),
+    ("kahn", 1039565, "Kahn Brothers", "Graham-Schüler Irving Kahn", "KAHN"),
+    ("southeastern", 807985, "Southeastern Asset Mgmt", "Mason Hawkins", "SOUTHEASTERN"),
+    ("weitz", 883965, "Weitz Investment", "Wally Weitz", "WEITZ"),
+    ("davis", 1036325, "Davis Advisors", "Chris Davis", "DAVIS"),
+    ("harris", 813917, "Harris Associates (Oakmark)", "Bill Nygren", "HARRIS"),
+    ("dodgecox", 200217, "Dodge & Cox", "Value-Fondshaus", "DODGE"),
+    ("firsteagle", 1325447, "First Eagle", "Global Value", "FIRST EAGLE"),
+    ("wedgewood", 859804, "Wedgewood Partners", "David Rolfe", "WEDGEWOOD"),
+    ("cantillon", 1279936, "Cantillon Capital", "William von Mueffling", "CANTILLON"),
+    ("durable", 1798849, "Durable Capital", "Henry Ellenbogen", "DURABLE"),
+    ("tci", 1647251, "TCI Fund", "Chris Hohn", "TCI"),
+    ("egerton", 1581811, "Egerton Capital", "John Armitage", "EGERTON"),
+    ("gotham", 1510387, "Gotham Asset Mgmt", "Joel Greenblatt", "GOTHAM"),
+    ("fairholme", 1056831, "Fairholme", "Bruce Berkowitz", "FAIRHOLME"),
+    ("oaktree", 949509, "Oaktree Capital", "Howard Marks", "OAKTREE"),
+    ("greenlight", 1079114, "Greenlight Capital", "David Einhorn", "GREENLIGHT"),
+    ("thirdpoint", 1040273, "Third Point", "Dan Loeb", "THIRD POINT"),
+    ("appaloosa", 1656456, "Appaloosa", "David Tepper", "APPALOOSA"),
+    ("duquesne", 1536411, "Duquesne Family Office", "Stanley Druckenmiller", "DUQUESNE"),
+    ("scion", 1649339, "Scion Asset Mgmt", "Michael Burry", "SCION"),
+    ("valueact", 1418814, "ValueAct", "Mason Morfit", "VALUEACT"),
+    ("trian", 1345471, "Trian", "Nelson Peltz", "TRIAN"),
+    ("icahn", 921669, "Icahn", "Carl Icahn", "ICAHN"),
+    ("elliott", 1048445, "Elliott Management", "Paul Singer", "ELLIOTT"),
+    ("abrams", 1358706, "Abrams Capital", "David Abrams", "ABRAMS"),
+    ("glenview", 1138995, "Glenview Capital", "Larry Robbins", "GLENVIEW"),
+    ("lonepine", 1061165, "Lone Pine", "Stephen Mandel (Gründer)", "LONE PINE"),
+    ("viking", 1103804, "Viking Global", "Andreas Halvorsen", "VIKING"),
+    ("tiger", 1167483, "Tiger Global", "Chase Coleman", "TIGER"),
+    ("coatue", 1135730, "Coatue", "Philippe Laffont", "COATUE"),
+    ("hhlr", 1762304, "HHLR (Hillhouse)", "Zhang Lei", "HHLR"),
+    ("soros", 1029160, "Soros Fund Mgmt", "George Soros", "SOROS"),
+    ("bridgewater", 1350694, "Bridgewater", "Ray Dalio (Gründer)", "BRIDGEWATER"),
 ]
 POS_MAX = 40          # so viele Positionen je Fonds veröffentlichen (die größten + alle neuen)
 SCHWELLE = 0.05       # ab ±5 % Stückzahl gilt eine Position als aufgestockt/reduziert
@@ -160,6 +198,68 @@ def _meldungen(sec, cik):
         if len(L) == 2:
             break
     return L, j.get("name") or ""
+
+
+# ---------------------------------------------------------------- 13f.info (wenn die SEC sperrt)
+# Die SEC sperrt GitHub-Actions-Server. 13f.info stellt dieselben öffentlichen 13F-Meldungen bereit und erlaubt
+# automatisches Lesen (robots.txt: nur /search gesperrt) – kein Umgehen der SEC-Sperre, sondern ein anderer Anbieter.
+INFO = "https://13f.info"
+INFO_UA = {"User-Agent": "ValueFinder/1.0 (private, non-commercial; https://jannis1307.github.io/value-finder/)"}
+
+
+def _info_meldungen(requests, cik):
+    """Die letzten beiden 13F-HR (verschiedene Quartale) -> [(accession, quartal, eingereicht)], Name – wie _meldungen."""
+    r = requests.get(f"{INFO}/manager/{cik:010d}", headers=INFO_UA, timeout=30)
+    r.raise_for_status()
+    t = r.text
+    m = re.search(r"<title>(.*?) 13F Filings", t, re.S)
+    name = (m.group(1).strip() if m else "").replace("&amp;", "&")
+    L, gesehen = [], set()
+    for zeile in re.findall(r"<tr[^>]*>(.*?)</tr>", t, re.S):
+        zellen = [re.sub(r"<[^>]+>", "", z).strip() for z in re.findall(r"<td[^>]*>(.*?)</td>", zeile, re.S)]
+        if len(zellen) < 7 or zellen[4] != "13F-HR":
+            continue
+        q = re.match(r"Q([1-4]) (\d{4})", zellen[0])
+        acc = re.sub(r"\D", "", zellen[6])
+        if not q or len(acc) != 18:
+            continue
+        quartal = f"{q.group(2)}-{['03-31', '06-30', '09-30', '12-31'][int(q.group(1)) - 1]}"
+        if quartal in gesehen:
+            continue
+        gesehen.add(quartal)
+        try:
+            mo, ta, ja = zellen[5].split("/")
+            eingereicht = f"{ja}-{int(mo):02d}-{int(ta):02d}"
+        except ValueError:
+            eingereicht = ""
+        L.append((f"{acc[:10]}-{acc[10:12]}-{acc[12:]}", quartal, eingereicht))
+        if len(L) == 2:
+            break
+    return L, name
+
+
+def _info_tabelle(requests, acc, cmap):
+    """Positionen einer Meldung -> {cusip: {...}} wie _tabelle; Ticker von 13f.info gleich in die CUSIP-Zuordnung."""
+    r = requests.get(f"{INFO}/data/13f/{acc.replace('-', '')}", headers=INFO_UA, timeout=60)
+    r.raise_for_status()
+    pos = {}
+    for z in (r.json() or {}).get("data") or []:
+        if len(z) < 7 or not z[3]:
+            continue
+        if any(str(x).upper() in ("PUT", "CALL") for x in z[7:]):   # Optionen auslassen – nur echte Aktienbestände
+            continue
+        try:
+            wert, stk = float(z[4] or 0) * 1000, float(z[6] or 0)   # Wert bei 13f.info in Tausend Dollar
+        except (TypeError, ValueError):
+            continue
+        cusip = str(z[3]).upper()
+        e = pos.setdefault(cusip, {"name": z[1] or "", "klasse": z[2] or "", "wert": 0.0, "stk": 0.0})
+        e["wert"] += wert
+        e["stk"] += stk
+        tk = str(z[0] or "").strip().upper().replace(".", "-")
+        if tk and cmap.get(cusip) is None:
+            cmap[cusip] = {"t": tk, "cik": None}
+    return pos
 
 
 def _sec_titel(sec, st):
@@ -314,21 +414,39 @@ def run(cfg=None):
         namen = {s["t"]: s.get("n") or s["t"] for s in daten.get("stocks") or [] if s.get("t")}
     except Exception:
         namen = {}
-    faellig = not st.get("geprueft") or NOW - datetime.fromisoformat(st["geprueft"]) > timedelta(hours=20)
+    def frisch(fid):   # je Fonds höchstens alle 20 Std. prüfen (50 Fonds passen nicht in einen Lauf)
+        g = ((st.get("fonds") or {}).get(fid) or {}).get("geprueft")
+        return bool(g) and NOW - datetime.fromisoformat(g) < timedelta(hours=20)
+    faellig = any(not frisch(f[0]) for f in FONDS)
     if faellig:
         sec = Sec(requests)
         F = st.setdefault("fonds", {})
         neu = fehler = 0
         t0 = time.time()
         abgebrochen = False
+        info = False   # True, sobald die SEC sperrt -> restliche Fonds über 13f.info
+        cmap0 = st.setdefault("cusip", {})
         for fid, cik, name, wer, pruef in FONDS:
+            if frisch(fid):
+                continue
             if time.time() - t0 > 90:     # Rest im nächsten Lauf
                 abgebrochen = True
                 break
             try:
-                L, sec_name = _meldungen(sec, cik)
+                if not info:
+                    try:
+                        L, sec_name = _meldungen(sec, cik)
+                    except Exception as e:
+                        if "403" not in str(e):
+                            raise
+                        info = True
+                        log("SEC sperrt diesen Server – Meldungen kommen von 13f.info")
+                if info:
+                    L, sec_name = _info_meldungen(requests, cik)
+                    time.sleep(1.5)
                 if pruef not in sec_name.upper():
                     log(f"{name}: SEC-Name passt nicht ({sec_name}) – übersprungen")
+                    F.setdefault(fid, {})["geprueft"] = NOW.isoformat()
                     continue
                 alt = {m["acc"]: m for m in (F.get(fid) or {}).get("meldungen") or []}
                 M = []
@@ -336,16 +454,23 @@ def run(cfg=None):
                     if acc in alt:
                         M.append(alt[acc])
                         continue
-                    txt = sec.get(f"https://www.sec.gov/Archives/edgar/data/{cik}/{acc.replace('-', '')}/{acc}.txt", json_=False)
-                    M.append({"acc": acc, "quartal": quartal, "eingereicht": eingereicht, "pos": _tabelle(txt)})
+                    if info:
+                        pos = _info_tabelle(requests, acc, cmap0)
+                        time.sleep(1.5)
+                    else:
+                        txt = sec.get(f"https://www.sec.gov/Archives/edgar/data/{cik}/{acc.replace('-', '')}/{acc}.txt", json_=False)
+                        pos = _tabelle(txt)
+                    M.append({"acc": acc, "quartal": quartal, "eingereicht": eingereicht, "pos": pos})
                     neu += 1
                 if M:
                     F[fid] = {"meldungen": M}
+                F.setdefault(fid, {})["geprueft"] = NOW.isoformat()
             except Exception as e:
                 fehler += 1
                 log(f"{name}: {e}")
-                if "403" in str(e):
-                    log("SEC sperrt diesen Server – es gelten die Meldungen aus sec_13f_seed.json.gz")
+                if "429" in str(e):
+                    log("13f.info drosselt – Rest im nächsten Lauf")
+                    abgebrochen = True
                     break
         if not abgebrochen:
             st["geprueft"] = NOW.isoformat()
