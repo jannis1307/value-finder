@@ -511,6 +511,22 @@ def run(df, budget_s=50):
     seed = lade_seed()
     seed_q = lade_seed_q()
     kennz = _load(os.path.join(STATE_DIR, "fundamentals.json"), {})   # vom Scanner (u. a. Berichtswährung)
+    # EU-Geschäftsberichte (ESEF): ältere Jahre für europäische Aktien – wenige Firmen pro Lauf (Seite drosselt)
+    try:
+        import esef
+        esef_cache = esef.run(max_firmen=4, budget_s=45)
+    except Exception as e:
+        log("ESEF-Fehler:", type(e).__name__)
+        esef, esef_cache = None, {}
+
+    def esef_neuer(t):   # ESEF-Daten frischer als die gespeicherte Finanzdatei -> neu aufbereiten
+        e = (esef_cache or {}).get(t) or {}
+        if not e.get("reihen"):
+            return False
+        try:
+            return datetime.fromisoformat(e["stand"]).timestamp() > os.path.getmtime(os.path.join(CACHE_DIR, _datei(t)))
+        except Exception:
+            return False
 
     def quelle_alt(t):
         return (_load(os.path.join(CACHE_DIR, _datei(t)), {}) or {}).get("quelle")
@@ -532,7 +548,7 @@ def run(df, budget_s=50):
     # Reihenfolge bleibt erhalten: Depot und Merkliste zuerst, dann nach Börsenwert
     faellig = [t for t in reihenfolge if alter(t) > 30 or
                (("." not in t) and (t.upper() in ciks or t in seed) and quelle_alt(t) == "Yahoo") or
-               (alter(t) < 1e8 and ohne_q(t))]   # Quartale nachholen
+               (alter(t) < 1e8 and ohne_q(t)) or esef_neuer(t)]   # Quartale nachholen / neue EU-Berichte
     start, n_sec, n_yf = time.time(), 0, 0
     for t in faellig:
         if time.time() - start > budget_s:
@@ -562,6 +578,11 @@ def run(df, budget_s=50):
                 reihen, quelle = mischen(split_bereinigen(seed[t], splits), aus_yahoo(tk)), "SEC"
             if reihen is None:
                 reihen = aus_yahoo(tk)
+                # Europa: offizielle ESEF-Jahre dazu – nur bei gleicher Berichtswährung (sonst Äpfel und Birnen)
+                er, ew = esef.reihen_fuer(esef_cache, t) if esef else (None, None)
+                fw = (kennz.get(t) or {}).get("fin_waehrung")
+                if er and ew and (not fw or fw == ew):
+                    reihen, quelle = mischen(er, reihen), "ESEF + Yahoo"
             qroh = reihen.pop("_q", None)
             if not qroh or sum(len(v) for v in qroh.values()) < 8:
                 try:
