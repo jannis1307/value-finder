@@ -1,0 +1,31 @@
+name: ESEF-Test
+
+# Nur von Hand: prüft die Auswertung offizieller EU-Geschäftsberichte (esef.py) an öffentlichen Beispielfirmen.
+# Gibt nur öffentliche Unternehmenszahlen aus, nichts aus dem Depot.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: pip install --quiet requests==2.34.2
+      - name: Beispielfirmen auswerten
+        run: |
+          python3 - <<'PY'
+          import esef, requests, time
+          for name, lei in [("ASML", "724500Y6DUVHQD6OXN27"), ("Heineken", "724500K5PTA3GTRX3D26"), ("Airbus", "MINO79WLOO247M1IL051")]:
+              try:
+                  r, w, n = esef.firma(requests, lei, pause=3)
+                  print(f"== {name}: {n} Berichte, Währung {w}")
+                  for k in ("umsatz", "operativ", "gewinn", "ocf", "capex", "eigenkapital", "schulden", "cash", "eps"):
+                      print("  ", k, {j: round(v/1e6) if abs(v) > 1e4 else v for j, v in sorted(r[k].items())})
+              except esef.Gedrosselt:
+                  print(name, "gedrosselt (429)")
+              time.sleep(5)
+          PY
