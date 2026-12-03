@@ -76,7 +76,7 @@ def _alt(eintrag, tage):
 # ---------------------------------------------------------------- Yahoo: Profil + Aktionäre
 def yahoo(t, yd):
     url = f"https://query2.finance.yahoo.com/v10/finance/quoteSummary/{t}"
-    mods = "assetProfile,majorHoldersBreakdown,institutionOwnership,fundOwnership,insiderHolders"
+    mods = "assetProfile,majorHoldersBreakdown,institutionOwnership,fundOwnership,insiderHolders,insiderTransactions"
     j = yd.get_raw_json(url, params={"modules": mods, "formatted": "false", "lang": "en-US", "region": "US"}, timeout=20)
     r = (((j or {}).get("quoteSummary") or {}).get("result") or [None])[0] or {}
     ap, mh = r.get("assetProfile") or {}, r.get("majorHoldersBreakdown") or {}
@@ -105,6 +105,21 @@ def yahoo(t, yd):
                      "letzte": h.get("transactionDescription"), "stand": _datum(h.get("latestTransDate"))}
                     for h in ((r.get("insiderHolders") or {}).get("holders") or [])[:10] if h.get("name")],
     }
+    # Insidergeschäfte (SEC Form 4, 12 Monate): nur echte Käufe/Verkäufe an der Börse – keine Vergütungsaktien,
+    # Optionsausübungen oder Schenkungen (die zählt Yahoos Zusammenfassung mit und verfälscht das Bild)
+    trans, grenze = [], NOW.timestamp() - 365 * 86400
+    for x in ((r.get("insiderTransactions") or {}).get("transactions") or []):
+        txt = str(x.get("transactionText") or "")
+        art = "kauf" if txt.startswith("Purchase at price") else "verkauf" if txt.startswith("Sale at price") else None
+        ts = _num(x.get("startDate"))
+        if not art or not ts or ts < grenze:
+            continue
+        preis = re.findall(r"[\d.]+", txt.split("price", 1)[1]) if "price" in txt else []
+        trans.append({"d": datetime.fromtimestamp(ts, timezone.utc).strftime("%Y-%m-%d"), "name": x.get("filerName"),
+                      "rolle": x.get("filerRelation"), "art": art, "stueck": _num(x.get("shares")), "wert": _num(x.get("value")),
+                      "preis": _num(preis[0]) if preis else None})
+    aktionaere["trans"] = trans[:40]
+    aktionaere["trans_v"] = 1
     # Bei Aktien außerhalb der USA sieht Yahoo nur US-Fonds (Meldepflicht 13F): kleine Anteile, kein vollständiges Bild
     aktionaere["nur_us_meldungen"] = "." in t and not t.endswith(".TO")
     return profil, aktionaere
@@ -480,7 +495,8 @@ def run(cfg=None):
     reihe = prio + [t for t in namen if t not in set(prio)]
 
     # 1) Yahoo: die ältesten bzw. fehlenden zuerst (Depot/Merkliste vorne)
-    faellig = [t for t in reihe if _alt((cache.get(t) or {}).get("y_stand"), YAHOO_TAGE)]
+    faellig = [t for t in reihe if _alt((cache.get(t) or {}).get("y_stand"), YAHOO_TAGE)
+               or "trans_v" not in ((cache.get(t) or {}).get("aktionaere") or {})]   # Insidergeschäfte nachholen
     yd, n_ok, fehler = YfData(), 0, 0
     for t in faellig[:JE_LAUF]:
         try:
@@ -557,6 +573,11 @@ def run(cfg=None):
             top = [[x["name"], x.get("anteil")] for x in ((v.get("netz2") or {}).get("eigentuemer") or []) if x.get("anteil")][:5]
         if top:
             index[t]["h"] = top
+        # Insider-Käufe der letzten 180 Tage (für den Befehl INS): [Summe $, Anzahl, letztes Datum, Anzahl Käufer]
+        g180 = (NOW - timedelta(days=180)).strftime("%Y-%m-%d")
+        k = [x for x in ((v.get("aktionaere") or {}).get("trans") or []) if x.get("art") == "kauf" and (x.get("d") or "") >= g180]
+        if k:
+            index[t]["ik"] = [round(sum(x.get("wert") or 0 for x in k)), len(k), max(x["d"] for x in k), len({x.get("name") for x in k})]
         # Kunden/Lieferanten kompakt, damit „Mein Netz“ die Lieferketten nur aus dieser einen Datei rechnen kann
         nz = v.get("netz2") or {}
         for k, feld in (("l", "lieferanten"), ("k", "kunden")):

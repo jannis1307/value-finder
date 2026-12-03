@@ -1670,7 +1670,34 @@ const PLUS7 = (() => {
       ${a.nur_us_meldungen?`<div class="mut" style="white-space:normal;margin-top:4px">⚠ Nicht-US-Aktie: Yahoo kennt nur Fonds, die in den USA melden müssen. Große Ankeraktionäre (Familien, Staaten, Stiftungen) stehen – soweit bekannt – oben aus Wikidata.</div>`:""}
       ${wdEig(d)}${tab(a.institutionen, "Größte Institutionen")}${tab(a.fonds, "Größte Fonds")}
       ${(a.insider||[]).length?`<h4>Insider-Bestände</h4><table><tr><th>Name</th><th>Rolle</th><th>Stück</th><th>Letzte Aktion</th></tr>${a.insider.map(x=>`<tr><td>${esc(x.name)}</td><td class="mut">${esc(x.rolle||"")}</td><td>${GR(x.stueck)}</td><td class="mut">${esc(x.letzte||"")} ${esc(x.stand||"")}</td></tr>`).join("")}</table>`:""}
+      ${insiderBlock(a)}
       <div class="mut" style="margin-top:6px">Quellen: Yahoo Finance (Pflichtmeldungen, meist Quartalsstand), Wikidata</div>`;
+  }
+  // Insidergeschäfte (SEC Form 4, 12 Monate): nur echte Käufe/Verkäufe an der Börse
+  function insiderBlock(a){
+    if(!a || !("trans_v" in a)) return "";
+    const T = a.trans || [], K = T.filter(x=>x.art==="kauf"), V = T.filter(x=>x.art==="verkauf"), sum = L => L.reduce((s,x)=>s+(x.wert||0),0);
+    if(!T.length) return a.nur_us_meldungen ? "" : `<h4>Insidergeschäfte (12 Monate)</h4><div class="mut">Keine Käufe oder Verkäufe von Vorständen/Aufsichtsräten an der Börse gemeldet.</div>`;
+    const dt = d => String(d||"").split("-").reverse().join(".");
+    return `<h4>Insidergeschäfte (12 Monate)</h4>
+      <div class="kv"><div><span class="mut">Käufe an der Börse</span><span class="${K.length?"up":""}">${K.length} · ${GR(sum(K))} $</span></div>
+        <div><span class="mut">Verkäufe</span><span class="${V.length?"down":""}">${V.length} · ${GR(sum(V))} $</span></div>
+        <div><span class="mut">Käufer (Personen)</span><span>${new Set(K.map(x=>x.name)).size}</span></div></div>
+      <table><tr><th>Datum</th><th>Wer</th><th>Art</th><th>Wert $</th></tr>
+      ${T.slice(0,15).map(x=>`<tr><td class="mut">${dt(x.d).slice(0,6)+dt(x.d).slice(8)}</td><td style="white-space:normal;text-align:left">${esc(x.name||"")}<br><span class="mut" style="font-size:11px">${esc(x.rolle||"")}</span></td><td class="${x.art==="kauf"?"up":"down"}">${x.art==="kauf"?"Kauf":"Verk."}</td><td>${GR(x.wert)}</td></tr>`).join("")}</table>
+      <div class="mut" style="white-space:normal;font-size:11px">Nur echte Börsengeschäfte (ohne Vergütungsaktien und Optionsausübungen). Käufe sind das stärkere Signal: Insider verkaufen aus vielen Gründen (Steuern, Hauskauf), kaufen aber meist nur aus einem. Keine Anlageberatung.</div>`;
+  }
+  // INS: Wo haben Insider zuletzt selbst gekauft? (aus terminal/index.json, 180 Tage)
+  async function INS(){
+    const idx = await ladeIndex(), dt = d => String(d||"").split("-").reverse().join(".");
+    const L = Object.entries(idx).filter(([t,v]) => v.ik && BY[t]).map(([t,v]) => ({t, s:BY[t], wert:v.ik[0], n:v.ik[1], letzte:v.ik[2], pers:v.ik[3]||1}))
+      .sort((a,b) => (b.pers - a.pers) || (b.wert - a.wert));
+    if(!L.length) return `<div class="w" style="font-size:15px"><b>Insiderkäufe</b></div><div class="mut" style="margin-top:6px">Die Insiderdaten werden gerade gesammelt (etwa einen Tag lang).</div>`;
+    return `<div class="w" style="font-size:15px"><b>Insiderkäufe</b> <span class="mut">· letzte 180 Tage · ${L.length} Aktien</span></div>
+      <div class="mut" style="white-space:normal;margin:4px 0">Wo Vorstände und Aufsichtsräte mit eigenem Geld an der Börse gekauft haben (US-Meldepflicht Form 4). Mehrere Käufer zugleich („Cluster“) gelten als stärkstes Signal.</div>
+      <div class="scroll"><table><tr><th>Aktie</th><th>Käufer</th><th>Käufe</th><th>Summe $</th><th>Zuletzt</th><th>Score</th></tr>
+      ${L.slice(0,120).map(x=>`<tr><td><a data-vt="${esc(x.t)} HDS">${esc(x.s.n)}</a> <span class="mut">${esc(x.t)}</span></td><td>${x.pers}</td><td>${x.n}</td><td>${GR(x.wert)}</td><td class="mut">${dt(x.letzte)}</td><td>${x.s.score!=null?N(x.s.score,0):"–"}</td></tr>`).join("")}</table></div>
+      <div class="mut" style="margin-top:6px;white-space:normal">Antippen zeigt alle Insidergeschäfte (HDS). Quelle: Yahoo Finance (SEC Form 4). Keine Anlageberatung.</div>`;
   }
   // ---------- Branchen-Wertschöpfungskette (web/wertkette.json): wenn zu einer Firma keine einzelnen Lieferbeziehungen
   // erfasst sind, zeigt SPLC wenigstens, aus welchen Branchen typischerweise eingekauft / an welche verkauft wird
@@ -1995,7 +2022,7 @@ const PLUS7 = (() => {
   }
   /* ================= Terminal 2.0: Kopfzeile, Überblick, Finanzen, Screener, Vergleich, Markt ================= */
   const FN = [["DES","Überblick"],["FA","Finanzen"],["GP","Kurs"],["HDS","Aktionäre"],["REL","Verflechtungen"],["SPLC","Kunden & Lieferanten"],["RV","Branche"],["GURU","Superinvestoren"]];
-  const FN_G = [["TOP","Markt"],["EQS","Screener"],["COMP","Vergleich"],["KETTE","Lieferketten"],["WHO","Wer hält was"],["MEIN","Mein Netz"],["HILFE","Hilfe"]];
+  const FN_G = [["TOP","Markt"],["EQS","Screener"],["COMP","Vergleich"],["KETTE","Lieferketten"],["INS","Insiderkäufe"],["WHO","Wer hält was"],["MEIN","Mein Netz"],["HILFE","Hilfe"]];
   const ALLE_F = [...FN, ...FN_G].map(x=>x[0]);
   const linie = (arr, h=70, farbe) => { const v = (arr||[]).filter(x=>x!=null && isFinite(x)); if(v.length < 2) return "";
     const mn = Math.min(...v), mx = Math.max(...v), r = (mx-mn) || 1, W = 300;
@@ -2195,8 +2222,8 @@ const PLUS7 = (() => {
       <div class="mut" style="margin-top:8px">Weiter: <a data-vt="GURU">Superinvestoren</a> · <a data-vt="EQS">Screener</a> · <a data-vt="MEIN">Mein Netz</a> · <a data-vt="HILFE">Hilfe</a></div>`;
   }
   const HILFE = () => `<div class="w" style="font-size:15px"><b>So geht's</b></div><div style="white-space:normal;color:#ddd">Ticker oder Name eintippen (Vorschläge erscheinen), optional eine Funktion dahinter, dann Enter.</div>
-    <div class="cols"><div><h4>Je Aktie</h4><table>${[["MA","Überblick: Kennzahlen, Chart, Termine, Netz"],["MA FA","Finanzen über 10 Jahre"],["MA GP","Großer Kurs-Chart"],["MA HDS","Wem gehört die Firma?"],["APPLE REL","Mutter, Töchter, Beteiligungen"],["AIRBUS SPLC","Kunden und Lieferanten"],["SAP.DE RV","Vergleich mit der Branche"],["MSFT GURU","Welche Superinvestoren halten sie?"],["SPACEX","Firmen außerhalb des Scanners (Wikidata)"]].map(([c,t])=>`<tr><td><a data-vt="${c}">${c}</a></td><td class="mut" style="text-align:left;white-space:normal">${t}</td></tr>`).join("")}</table></div>
-    <div><h4>Markt</h4><table>${[["TOP","Marktüberblick"],["EQS MOAT>70 MONO>60","Screener"],["COMP MA V AXP","Firmen nebeneinander"],["KETTE TSMC","Alle Lieferketten – wer beliefert wen?"],["GURU","Was Buffett & Co. kaufen"],["WHO BERKSHIRE","Wo ist ein Investor drin?"],["MEIN","Großaktionäre, Lieferketten, Superinvestoren in deinem Depot"]].map(([c,t])=>`<tr><td><a data-vt="${c}">${c}</a></td><td class="mut" style="text-align:left;white-space:normal">${t}</td></tr>`).join("")}</table>
+    <div class="cols"><div><h4>Je Aktie</h4><table>${[["MA","Überblick: Kennzahlen, Chart, Termine, Netz"],["MA FA","Finanzen über 10 Jahre"],["MA GP","Großer Kurs-Chart"],["MA HDS","Wem gehört die Firma? + Insidergeschäfte"],["APPLE REL","Mutter, Töchter, Beteiligungen"],["AIRBUS SPLC","Kunden und Lieferanten"],["SAP.DE RV","Vergleich mit der Branche"],["MSFT GURU","Welche Superinvestoren halten sie?"],["SPACEX","Firmen außerhalb des Scanners (Wikidata)"]].map(([c,t])=>`<tr><td><a data-vt="${c}">${c}</a></td><td class="mut" style="text-align:left;white-space:normal">${t}</td></tr>`).join("")}</table></div>
+    <div><h4>Markt</h4><table>${[["TOP","Marktüberblick"],["EQS MOAT>70 MONO>60","Screener"],["COMP MA V AXP","Firmen nebeneinander"],["KETTE TSMC","Alle Lieferketten – wer beliefert wen?"],["GURU","Was Buffett & Co. kaufen (50 Fonds)"],["INS","Wo Vorstände selbst gekauft haben"],["WHO BERKSHIRE","Wo ist ein Investor drin?"],["MEIN","Großaktionäre, Lieferketten, Superinvestoren in deinem Depot"]].map(([c,t])=>`<tr><td><a data-vt="${c}">${c}</a></td><td class="mut" style="text-align:left;white-space:normal">${t}</td></tr>`).join("")}</table>
     <h4>Tastatur</h4><div class="mut" style="white-space:normal"><b class="w">/</b> Eingabe · <b class="w">1–8</b> Funktionen der aktuellen Aktie · <b class="w">↑ ↓</b> Vorschläge · <b class="w">Tab</b> übernehmen · <b class="w">Esc</b> schließen</div></div></div>`;
 
   let aktuell = {t: null, f: "DES"};
@@ -2232,12 +2259,13 @@ const PLUS7 = (() => {
     const teile = cmd.split(" "), erstes = (teile[0]||"").toUpperCase(), letztes = (teile[teile.length-1]||"").toUpperCase();
     let f = teile.length > 1 && FN.some(x=>x[0]===letztes) ? letztes : FN.some(x=>x[0]===erstes) && teile.length === 1 && aktuell.t ? erstes : null;
     let rest = f && f === letztes && teile.length > 1 ? teile.slice(0,-1).join(" ") : f ? "" : cmd;
-    if(["WHO","MEIN","HILFE","HELP","GURU","EQS","COMP","TOP","KETTE"].includes(erstes)){ f = erstes === "HELP" ? "HILFE" : erstes; rest = teile.slice(1).join(" "); }
+    if(["WHO","MEIN","HILFE","HELP","GURU","EQS","COMP","TOP","KETTE","INS"].includes(erstes)){ f = erstes === "HELP" ? "HILFE" : erstes; rest = teile.slice(1).join(" "); }
     if(f === "WHO"){ out.innerHTML = await WHO(rest); return merken(cmd, null, f); }
     if(f === "MEIN"){ out.innerHTML = `<div class="mut">lädt …</div>`; out.innerHTML = await MEIN(); return merken(cmd, null, f); }
     if(f === "EQS"){ out.innerHTML = EQS(rest); return merken(cmd, null, f); }
     if(f === "COMP"){ out.innerHTML = COMP(rest); return merken(cmd, null, f); }
     if(f === "KETTE"){ out.innerHTML = `<div class="mut">lädt …</div>`; out.innerHTML = await KETTE(rest); const kf = document.getElementById("kette-f"); if(kf) kf.onsubmit = ev => { ev.preventDefault(); ausfuehren("KETTE " + document.getElementById("kette-q").value); }; return merken(cmd, null, f); }
+    if(f === "INS"){ out.innerHTML = `<div class="mut">lädt …</div>`; out.innerHTML = await INS(); return merken(cmd, null, f); }
     if(f === "TOP" || !cmd){ out.innerHTML = TOP(); return merken("TOP", null, "TOP"); }
     // „MAR GURU“ = Superinvestoren bei Marriott (Ticker), „GURU MAR“ = Fonds Markel
     const istTicker = erstes !== "GURU" && !!rest && (!!BY[rest.toUpperCase()] || Object.keys(BY).some(t => t.split(".")[0] === rest.toUpperCase()));

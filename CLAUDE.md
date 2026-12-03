@@ -77,6 +77,7 @@ nicht im Repo, sondern bei Cloudflare (nur mit Cloudflare-Zugang änderbar). Off
 - Namenssuche `finde()`: Ticker → Spitznamen-Tabelle `SPITZ` (TSMC, Google, Aramco, VW, Telekom …) → Wörter →
   kompakter Vergleich (AT&T, 3M, L'Oréal). `namePasst()` verhindert Fehltreffer („Space“ ≠ Extra Space Storage).
   Nicht gefunden → private Firma über Wikidata (z. B. SpaceX, Bosch).
+- **Insidergeschäfte** (03.12.2026): terminal.py holt mit der Yahoo-Abfrage `insiderTransactions` (SEC Form 4, 12 Monate, nur „Purchase/Sale at price“ – keine Vergütung/Optionen) → `aktionaere.trans`; HDS zeigt Block „Insidergeschäfte“, Markt-Befehl **INS** listet Insiderkäufe 180 Tage aus `index.json` (`ik` = [Summe $, Anzahl, letztes Datum, Käufer]). Nur US-Aktien (EU: andere Meldepflicht). OpenInsider/secform4 sperren GitHub.
 - **Logo/Titel oben antippen = zurück** (schließt offenes Fenster, sonst Schritt zurück, am Anfang Startseite) – Code in plus6.js bei `geraet.get("start")`.
 - **Branchen-Lieferkette** `web/wertkette.json` (89 Yahoo-Branchen → typische Lieferanten-/Kunden-Branchen, deckt 834/978 Aktien): SPLC zeigt darunter die größten Firmen dieser Branchen, klar als „branchentypisch“ beschriftet.
 - Lieferketten = `web/lieferketten.json` (zuerst, kuratiert, ohne Umsatzanteile) + Wikidata (nur Einträge mit n ≥ 2).
