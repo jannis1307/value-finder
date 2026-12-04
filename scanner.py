@@ -1021,7 +1021,10 @@ def main():
     except Exception:
         traceback.print_exc()
     alarme, neue = finde_alarme(df, cfg, demo=args.demo)
-    stände = [v.get("_stand") for v in fund.values() if isinstance(v, dict) and v.get("_stand")]
+    # nur Aktien, die gerade im Scanner sind – alte Einträge (z. B. aus dem Index gefallene Werte) werden nie mehr
+    # erneuert und hätten den angezeigten Kennzahlen-Stand sonst dauerhaft nach hinten gezogen
+    aktuell = set(df["t"])
+    stände = [v.get("_stand") for t, v in fund.items() if t in aktuell and isinstance(v, dict) and v.get("_stand")]
     ausgabe(df, alarme, min(stände) if stände else (NOW.isoformat() if args.demo else None))
     try:
         d = load_json(DATA_FILE, {})
