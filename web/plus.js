@@ -626,6 +626,7 @@ const PLUS = (() => {
       <div><div class="sub">Dividenden / Jahr (geschätzt)</div><div class="px">${E(divj)} <small>≈ ${E(divj/12)}/Monat</small></div>
         <div class="tr" style="margin-top:6px" title="Fortschritt zum Sparerpauschbetrag (1.000 €)"><div class="fi" style="width:${Math.min(100,divj/sp*100)}%"></div></div>
         <div class="sub">${Math.round(divj/sp*100)} % vom Sparerpauschbetrag (1.000 €)</div></div>
+      ${barZeile(S)}
     </div>
     ${entwicklungBox(D, S)}
     <div class="box"><h3>Verlauf <span class="seg">${TX?`<a data-c="tx" class="${istTx?"on":""}">Seit Start</a>`:""}<a data-c="echt" class="${istEcht?"on":""}">${TX?"Gesamt":"Echt"}</a><a data-c="sim" class="${!istTx&&!istEcht?"on":""}">Simulation 1 J.</a></span></h3>
@@ -644,6 +645,7 @@ const PLUS = (() => {
     ${typeof PLUS2!=="undefined" && S ? PLUS2.depotExtras(D) : ""}
     <div class="dtools">
       <button class="btn" id="d-add">+ Position</button>
+      <button class="btn ghost" id="d-bar">💶 Bargeld</button>
       <button class="btn ghost" id="d-csv">CSV importieren</button>
       <button class="btn ghost" id="d-alarm">Kursalarme</button>
       <button class="btn ghost" id="d-set">Benachrichtigungen</button>
@@ -666,8 +668,68 @@ const PLUS = (() => {
     if($("#tx-imp")) $("#tx-imp").onclick = () => PLUS2.txImport();
     document.querySelectorAll(".seg a[data-v]").forEach(a=>a.onclick=()=>{ P.vtab=a.dataset.v; renderDepot(); });
     document.querySelectorAll(".prow").forEach(r=>r.onclick=()=>editPos(r.dataset.pid));
-    $("#d-add").onclick=()=>editPos(null); $("#d-csv").onclick=csvImport; $("#d-alarm").onclick=()=>alarmSheet();
+    $("#bar-o")&&($("#bar-o").onclick=barSheet);
+    $("#d-bar").onclick=barSheet; $("#d-add").onclick=()=>editPos(null); $("#d-csv").onclick=csvImport; $("#d-alarm").onclick=()=>alarmSheet();
     $("#d-set").onclick=()=>{ location.hash = "mitteilungen"; }; $("#d-pair").onclick=pair; $("#d-scan")&&($("#d-scan").onclick=()=>scanNow(false));
+  }
+
+  /* ---------- Bargeld (Verrechnungs-/Tagesgeldkonten) ----------
+     Liegt nur im verschlüsselten Depot (P.pf.bargeld = {id: {name, betrag, zins, stand}}). Zählt zum Gesamtvermögen,
+     aber bewusst nicht zu Depotwert, Gewinn/Verlust, Verteilung oder Heatmap. */
+  const konten = () => Object.entries(P.pf?.bargeld || {}).filter(([,k]) => k && typeof k.betrag === "number").map(([id,k]) => Object.assign({}, k, {id}));
+  const r2 = x => Math.round(x*100)/100;
+  function barZeile(S){
+    const K = konten();
+    if(!K.length) return `<div class="bar-z" id="bar-o"><span class="sub">💶 Bargeld auf dem Verrechnungskonto? Hier eintragen ›</span></div>`;
+    const b = K.reduce((a,k)=>a+k.betrag,0), g = (S.wert||0) + b,
+      zins = K.reduce((a,k)=>a+(k.betrag>0 && k.zins>0 ? k.betrag*k.zins/100 : 0),0);
+    return `<div class="bar-z" id="bar-o"><div><div class="sub">💶 Bargeld${K.length>1?` (${K.length} Konten)`:""}</div><div class="px">${E(b)}</div>
+        <div class="sub">${g>0?F.n(b/g*100,1)+" % vom Gesamtvermögen":""}${zins>0?` · ≈ ${E(zins)} Zinsen/Jahr`:""}</div></div>
+      <div><div class="sub">Gesamtvermögen</div><div class="px big2">${E(g)}</div><div class="sub">Depot + Bargeld</div></div><span class="sub">›</span></div>`;
+  }
+  // Auswahl „mit Bargeld verrechnen“ für Kauf/Verkauf; Vorauswahl = Konto mit dem Namen des Brokers
+  function kontoWahl(pre, broker, an, text){
+    const K = konten(); if(!K.length) return "";
+    const b = String(broker||"").toLowerCase().trim();
+    const std = (b && K.find(k => { const n = String(k.name||"").toLowerCase(); return n && (n.includes(b) || b.includes(n)); })) || K[0];
+    return `<label class="tg"><input type="checkbox" id="${pre}-bar" ${an?"checked":""}> ${text}</label>
+      ${K.length>1?`<select class="inp" id="${pre}-konto">${K.map(k=>`<option value="${esc(k.id)}" ${k.id===std.id?"selected":""}>${esc(k.name||"Konto")} (${E(k.betrag,2)})</option>`).join("")}</select>`
+        :`<input type="hidden" id="${pre}-konto" value="${esc(std.id)}">`}`;
+  }
+  const kontoId = pre => $("#"+pre+"-bar")?.checked ? ($("#"+pre+"-konto")?.value || null) : null;
+  const kontoBuchen = (id, delta) => { const k = P.pf.bargeld?.[id]; if(!k) return; k.betrag = r2(k.betrag + delta); k.stand = new Date().toISOString(); };
+  function barSheet(){
+    let K = konten();
+    if(!K.length){ K = [...new Set((P.pf.positionen||[]).map(p=>String(p.broker||"").trim()).filter(Boolean))].map(n=>({id:uid(), name:n}));
+      if(!K.length) K = [{id:uid(), name:""}]; }
+    const zeile = k => `<div class="box bk" data-id="${esc(k.id)}" style="margin-top:10px"><div class="form" style="margin-top:0">
+        <label>Konto<input class="inp bk-n" value="${esc(k.name||"")}" placeholder="z. B. Scalable, Trade Republic, Tagesgeld"></label>
+        <div class="two"><label>Betrag in €<input class="inp bk-b" inputmode="decimal" value="${k.betrag!=null?String(k.betrag).replace(".",","):""}" placeholder="0,00"></label>
+        <label>Zins % pro Jahr <span class="sub">(optional)</span><input class="inp bk-z" inputmode="decimal" value="${k.zins!=null?String(k.zins).replace(".",","):""}" placeholder="z. B. 2"></label></div>
+        <div class="sub">${k.stand?"Zuletzt geändert "+F.dt(k.stand):""} <a class="bk-del" style="color:var(--down);float:right;cursor:pointer">Entfernen</a></div></div></div>`;
+    sheet(head("💶 Bargeld", "Geld auf deinen Verrechnungs- oder Tagesgeldkonten")+`
+      <div class="sub" style="white-space:normal">Zählt zu deinem <b>Gesamtvermögen</b>, aber nicht zu Depotwert, Gewinn/Verlust, Verteilung oder Heatmap. Wenn du bei einer Position einen Kauf oder Verkauf einträgst, wird das Geld automatisch vom passenden Konto abgezogen bzw. gutgeschrieben.</div>
+      <div id="bk-list">${K.map(zeile).join("")}</div>
+      <div class="links"><button class="btn" id="bk-save">Speichern</button><button class="btn ghost" id="bk-add">+ Weiteres Konto</button></div>`);
+    const binde = () => document.querySelectorAll(".bk-del").forEach(a => a.onclick = () => a.closest(".bk").remove());
+    binde();
+    $("#bk-add").onclick = () => { $("#bk-list").insertAdjacentHTML("beforeend", zeile({id:uid(), name:""})); binde(); };
+    $("#bk-save").onclick = async () => {
+      const alt = P.pf.bargeld || {}, neu = {};
+      for(const el of document.querySelectorAll(".bk")){
+        const id = el.dataset.id, name = el.querySelector(".bk-n").value.trim(), roh = el.querySelector(".bk-b").value.trim();
+        if(!roh) continue;                                   // leeres Konto = nicht speichern
+        const betrag = toNum(roh), zins = toNum(el.querySelector(".bk-z").value);
+        if(betrag == null) return toast("Bitte den Betrag als Zahl eintragen (z. B. 1.234,56).");
+        const vorher = alt[id] || {};
+        neu[id] = {name: name || "Konto", betrag: r2(betrag)};
+        if(zins != null) neu[id].zins = zins;
+        neu[id].stand = vorher.betrag === neu[id].betrag && vorher.stand ? vorher.stand : new Date().toISOString();
+      }
+      if(Object.keys(neu).length) P.pf.bargeld = neu; else delete P.pf.bargeld;
+      $("#bk-save").disabled = true;
+      if(await save("Bargeld geändert", true)){ closeDetail(); renderDepot(); } else $("#bk-save").disabled = false;
+    };
   }
 
   /* ---------- Position bearbeiten ---------- */
@@ -693,6 +755,7 @@ const PLUS = (() => {
           ${z&&z.auto?`<div class="sub" style="white-space:normal">Wird automatisch bewertet: ${F.n(z.nennwert,2)} ${z.anl_waehrung==="USD"?"$":"€"} Nennwert × ${F.n(z.anl_kurs,2)} % (${esc(z.kurs_quelle||"")}) = ${E(z.wert,2)}. Der Wert oben gilt nur, falls die Kursquelle ausfällt.</div>`:""}
           <label>Gekauft für insgesamt € <span class="sub">(optional, für Gewinn/Verlust)</span><input class="inp" id="f-ein" inputmode="decimal" value="${p.einstand!=null?String(p.einstand).replace(".",","):""}"></label></div>
         <label>Broker <span class="sub">(optional)</span><input class="inp" id="f-br" value="${esc(p.broker||"")}" placeholder="Scalable, Trade Republic …"></label>
+        ${id ? "" : kontoWahl("f", p.broker, false, "Gerade gekauft: Kaufbetrag vom Bargeld abziehen")}
       </div>
       <div class="links">
         <button class="btn" id="f-save">Speichern</button>
@@ -705,6 +768,7 @@ const PLUS = (() => {
           <label>Kurs € / Stück<input class="inp" id="nk-kurs" inputmode="decimal" placeholder="${kursJetzt?F.n(kursJetzt,2):""}"></label></div>
           <div class="two"><label>Gebühr € <span class="sub">(optional)</span><input class="inp" id="nk-geb" inputmode="decimal" placeholder="0"></label>
           <label>Datum<input class="inp" id="nk-d" type="date" value="${new Date().toISOString().slice(0,10)}"></label></div>
+          ${kontoWahl("nk", p.broker, true, "Mit Bargeld verrechnen")}
           <div class="sub" id="nk-vor" style="white-space:normal">Die App rechnet Stückzahl und durchschnittlichen Einstand selbst neu aus.${kursJetzt?" Ohne Kurs gilt der aktuelle.":""}</div></div>
         <div class="links"><button class="btn" id="nk-save">Eintragen</button></div>
         ${(p.kaeufe||[]).length?`<div class="sub" style="white-space:normal;margin-top:8px"><b>Bisher eingetragen:</b> ${p.kaeufe.slice().reverse().slice(0,8).map(k=>`${esc(String(k.d).split("-").reverse().join("."))} ${k.art==="verkauf"?"Verkauf":"Kauf"} ${stkF(k.stk)} × ${F.n(k.kurs,2)} €`).join(" · ")}</div>`:""}</div>` : ""}`);
@@ -722,6 +786,10 @@ const PLUS = (() => {
         if(p.isin && !q.isin && p.t===v) q.isin=p.isin;
         q.stk = toNum($("#f-stk").value); q.ek = toNum($("#f-ek").value); if(!q.stk) return toast("Bitte die Stückzahl eintragen.");
         if(!q.name) q.name = BY[q.t]?.n || v; }
+      const fk = !id ? kontoId("f") : null;
+      if(fk){ const betrag = q.manuell != null ? (q.einstand ?? q.manuell) : (q.ek != null ? q.stk * q.ek : null);
+        if(betrag == null) return toast("Zum Abziehen vom Bargeld bitte den Einstandskurs eintragen.");
+        kontoBuchen(fk, -betrag); }
       const list = P.pf.positionen; const i = list.findIndex(x=>x.id===p.id); if(i>=0) list[i]=q; else list.push(q);
       $("#f-save").disabled=true; if(await save(id?"Position geändert":"Position hinzugefügt")){ closeDetail(); renderDepot(); } else $("#f-save").disabled=false;
     };
@@ -751,20 +819,25 @@ const PLUS = (() => {
       if(s > alt + 1e-9) return {err:`Du hast nur ${stkF(alt)} Stück.`};
       return {s, k, g, stk:alt - s, ek:ekA, gv: ekA != null ? s * (k - ekA) - g : null};
     };
+    const nkBar = r => r.s * r.k * (nkArt === "kauf" ? -1 : 1) - r.g;   // Kauf: Betrag + Gebühr weg; Verkauf: Erlös − Gebühr dazu
+    const barTxt = r => { const kid = kontoId("nk"), k = kid && P.pf.bargeld?.[kid]; if(!k) return "";
+      const neu = k.betrag + nkBar(r); return `<br>💶 ${esc(k.name||"Bargeld")} danach: <b>${E(neu,2)}</b>${neu<0?` <span style="color:var(--warn)">(wäre im Minus)</span>`:""}`; };
     const nkVor = () => { const e = $("#nk-vor"); if(!e) return; const r = nkRechne(); if(r.leer) return;
       if(r.err){ e.innerHTML = `<span style="color:var(--down)">${esc(r.err)}</span>`; return; }
-      if(r.man){ e.innerHTML = `Danach: Wert <b>${E(r.wert,2)}</b>${r.einstand!=null?` · Einstand <b>${E(r.einstand,2)}</b>`:""}${r.stk!=null?` · ${stkF(r.stk)} Stück`:""}${nkArt==="verkauf"&&r.gv!=null?` · Gewinn/Verlust dieses Verkaufs: <b class="${r.gv>=0?"up":"down"}">${Es(r.gv,2)}</b>`:""}${nkArt==="verkauf"&&r.rest<=1e-9?"<br>Damit ist alles verkauft – die Position wird entfernt.":""}`; return; }
-      e.innerHTML = nkArt === "kauf"
+      if(r.man){ e.innerHTML = `Danach: Wert <b>${E(r.wert,2)}</b>${r.einstand!=null?` · Einstand <b>${E(r.einstand,2)}</b>`:""}${r.stk!=null?` · ${stkF(r.stk)} Stück`:""}${nkArt==="verkauf"&&r.gv!=null?` · Gewinn/Verlust dieses Verkaufs: <b class="${r.gv>=0?"up":"down"}">${Es(r.gv,2)}</b>`:""}${nkArt==="verkauf"&&r.rest<=1e-9?"<br>Damit ist alles verkauft – die Position wird entfernt.":""}` + barTxt(r); return; }
+      e.innerHTML = (nkArt === "kauf"
         ? `Danach: <b>${stkF(r.stk)} Stück</b> · Einstand Ø <b>${r.ek!=null?F.n(r.ek,2)+" €":"–"}</b>${p.ek!=null?` (vorher ${F.n(p.ek,2)} €)`:""}${r.ekFehlt?`<br><span style="color:var(--warn)">Für die bisherigen Stücke fehlt der Einstandskurs – trag ihn oben ein, dann rechnet die App den Durchschnitt.</span>`:""}`
-        : `Danach: <b>${stkF(r.stk)} Stück</b> · Einstand bleibt ${p.ek!=null?F.n(p.ek,2)+" €":"–"}${r.gv!=null?` · Gewinn/Verlust dieses Verkaufs: <b class="${r.gv>=0?"up":"down"}">${Es(r.gv,2)}</b>`:""}${r.stk<=1e-9?"<br>Damit ist alles verkauft – die Position wird entfernt.":""}`; };
+        : `Danach: <b>${stkF(r.stk)} Stück</b> · Einstand bleibt ${p.ek!=null?F.n(p.ek,2)+" €":"–"}${r.gv!=null?` · Gewinn/Verlust dieses Verkaufs: <b class="${r.gv>=0?"up":"down"}">${Es(r.gv,2)}</b>`:""}${r.stk<=1e-9?"<br>Damit ist alles verkauft – die Position wird entfernt.":""}`) + barTxt(r); };
     document.querySelectorAll("#nk-art a").forEach(a => a.onclick = () => { nkArt = a.dataset.a;
       document.querySelectorAll("#nk-art a").forEach(b => b.classList.toggle("on", b === a)); nkVor(); });
     ["#nk-stk","#nk-kurs","#nk-geb"].forEach(sel => { const e = $(sel); if(e) e.oninput = nkVor; });
+    ["#nk-bar","#nk-konto"].forEach(sel => { const e = $(sel); if(e) e.onchange = nkVor; });
     $("#nk-save")&&($("#nk-save").onclick = async () => {
       const r = nkRechne(); if(r.leer) return toast("Bitte die Stückzahl eintragen."); if(r.err) return toast(r.err);
       const b = $("#nk-save");
       const alles = r.man ? r.rest != null && r.rest <= 1e-9 : r.stk <= 1e-9;
       if(alles && b.dataset.sure !== "1"){ b.dataset.sure = "1"; b.textContent = "Alles verkauft – Position entfernen?"; return; }
+      const kid = kontoId("nk"); if(kid) kontoBuchen(kid, nkBar(r));
       p.kaeufe = (p.kaeufe || []).concat({d:$("#nk-d").value || new Date().toISOString().slice(0,10), art:nkArt, stk:r.s, kurs:Math.round(r.k*10000)/10000, geb:r.g||undefined});
       if(alles) P.pf.positionen = P.pf.positionen.filter(x=>x.id!==p.id);
       else if(r.man){ p.manuell = Math.round(r.wert*100)/100; if(r.einstand != null) p.einstand = Math.round(r.einstand*100)/100; if(r.stk != null) p.stk = Math.round(r.stk*1e6)/1e6; }
