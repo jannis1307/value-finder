@@ -954,13 +954,15 @@ const PLUS = (() => {
       let stk = toNum(r[ci.stk]); if(stk==null) continue;
       let sign = 1; if(isTx){ const ty=(r[ci.typ]||"").toLowerCase(); if(/verkauf|sell/.test(ty)) sign=-1; else if(!/kauf|buy|spar/.test(ty)) continue; }
       const a = agg[k] = agg[k] || {name:"", isin:isin||undefined, t:tk||undefined, stk:0, kosten:0, kostenStk:0};
+      if(!isTx && ci.typ>=0 && /anleihe|bond/i.test(r[ci.typ]||"")) a.anl = true;   // Anleihen: Kurse/Einstand in Prozent – Einheiten in Broker-Exporten oft gemischt
       if(ci.name>=0 && !a.name) a.name = r[ci.name];
       let ek = ci.ekS>=0 ? toNum(r[ci.ekS]) : null; const tot = ci.ekT>=0 ? toNum(r[ci.ekT]) : (isTx && ci.betrag>=0 ? Math.abs(toNum(r[ci.betrag])||0) : null);
       if(ek==null && tot!=null && stk) ek = Math.abs(tot/stk);
+      if(ek!=null && !(ek>0)) ek = null;   // Einstand 0 = unbekannt (z. B. Gratisaktien) – nicht als 0 € übernehmen
       if(sign>0){ if(ek!=null){ a.kosten += Math.abs(stk)*ek; a.kostenStk += Math.abs(stk); } a.stk += Math.abs(stk); }
       else { const avg = a.kostenStk? a.kosten/a.kostenStk : 0; a.stk -= Math.abs(stk); a.kosten -= avg*Math.abs(stk); a.kostenStk -= Math.abs(stk); }
     }
-    const pos = Object.values(agg).filter(a=>a.stk>1e-9).map(a=>({id:uid(), name:a.name||a.isin||a.t, isin:a.isin, t:a.isin?undefined:a.t, stk:+a.stk.toFixed(6), ek:a.kostenStk>0?+(a.kosten/a.kostenStk).toFixed(4):null}));
+    const pos = Object.values(agg).filter(a=>a.stk>1e-9).map(a=>({id:uid(), name:a.name||a.isin||a.t, isin:a.isin, t:a.isin?undefined:a.t, stk:+a.stk.toFixed(6), ek:a.kostenStk>0?+(a.kosten/a.kostenStk).toFixed(4):null, _anl:a.anl||undefined}));
     return {pos, isTx, H};
   }
   function csvImport(){
@@ -974,13 +976,13 @@ const PLUS = (() => {
       if(r.err){ $("#c-prev").innerHTML = `<div class="err">${esc(r.err)}${r.H?`<br><small>Gefundene Spalten: ${esc(r.H.join(" | "))}</small>`:""}</div>`; return; }
       const br = $("#c-br").value.trim(); r.pos.forEach(p=>{ if(br) p.broker=br; });
       $("#c-prev").innerHTML = `<div class="sek" style="margin-top:10px"><table><thead><tr><th>Übernehmen</th><th>Name</th><th>Stück</th><th>Einstand €</th></tr></thead><tbody>
-        ${r.pos.map((p,i)=>`<tr><td><input type="checkbox" data-i="${i}" checked></td><td style="text-align:left;white-space:normal">${esc(p.name)}<div class="sub">${esc(p.isin||p.t)}</div></td><td>${F.n(p.stk, p.stk%1?3:0)}</td><td>${p.ek!=null?F.n(p.ek,2):"–"}</td></tr>`).join("")}</tbody></table></div>
+        ${r.pos.map((p,i)=>`<tr><td><input type="checkbox" data-i="${i}"${p._anl?"":" checked"}></td><td style="text-align:left;white-space:normal">${esc(p.name)}<div class="sub">${esc(p.isin||p.t)}${p._anl?" · Anleihe – Wert kommt aus deinen Transaktionen, deshalb nicht vorausgewählt":""}</div></td><td>${F.n(p.stk, p.stk%1?3:0)}</td><td>${p.ek!=null?F.n(p.ek,2):"–"}</td></tr>`).join("")}</tbody></table></div>
         <div class="sub" style="white-space:normal;margin-top:6px">${r.pos.length} Positionen erkannt${r.isTx?" (aus Transaktionen berechnet)":""}.</div>
         <div class="form"><label class="tg"><input type="radio" name="c-mode" value="add" checked> Zum Depot hinzufügen</label>
         <label class="tg"><input type="radio" name="c-mode" value="rep"> Depot ersetzen${br?` (nur Positionen von „${esc(br)}“)`:""}</label></div>
         <div class="links"><button class="btn" id="c-save">Importieren</button></div>`;
       $("#c-save").onclick = async () => {
-        const pick = r.pos.filter((p,i)=>$(`#c-prev input[data-i="${i}"]`).checked);
+        const pick = r.pos.filter((p,i)=>$(`#c-prev input[data-i="${i}"]`).checked).map(p=>{ const q={...p}; delete q._anl; return q; });
         const mode = document.querySelector('input[name="c-mode"]:checked').value;
         let list = P.pf.positionen;
         if(mode==="rep") list = br ? list.filter(p=>p.broker!==br) : list.filter(p=>p.manuell!=null);
