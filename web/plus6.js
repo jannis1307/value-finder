@@ -1628,7 +1628,7 @@ const PLUS7 = (() => {
   const SPITZ = {TSMC:["TSM","2330.TW"], GOOGLE:["GOOGL","GOOG"], FACEBOOK:["META"], INSTAGRAM:["META"], WHATSAPP:["META"], ARAMCO:["2222.SR"], "SAUDI ARAMCO":["2222.SR"],
     VW:["VOW3.DE","VOW.DE"], MERCEDES:["MBG.DE"], DAIMLER:["MBG.DE"], "MUNICH RE":["MUV2.DE"], "MÜNCHENER RÜCK":["MUV2.DE"], "P&G":["PG"], "J&J":["JNJ"], HYNIX:["000660.KS"],
     "SK HYNIX":["000660.KS"], RELIANCE:["RELIANCE.NS"], TELEKOM:["DTE.DE"], "DEUTSCHE TELEKOM":["DTE.DE"], BERKSHIRE:["BRK-B","BRK-A"], ALIBABA:["9988.HK","BABA"], TENCENT:["0700.HK"],
-    PORSCHE:["P911.DE","PAH3.DE"], NOVO:["NOVO-B.CO","NVO"], HERMES:["RMS.PA"], "HERMÈS":["RMS.PA"], LOREAL:["OR.PA"], "L'OREAL":["OR.PA"], "L'ORÉAL":["OR.PA"], LVMH:["MC.PA"]};
+    PORSCHE:["P911.DE","PAH3.DE"], NOVO:["NOVO-B.CO","NVO"], HERMES:["RMS.PA"], "HERMÈS":["RMS.PA"], LOREAL:["OR.PA"], "L'OREAL":["OR.PA"], "L'ORÉAL":["OR.PA"], LVMH:["MC.PA"], SPACEX:["SPCX"], "SPACE X":["SPCX"], STARLINK:["SPCX"]};
   const kompakt = x => String(x||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-z0-9]/g,"");
   function finde(q){
     q = String(q||"").trim(); if(!q) return null;
@@ -1946,7 +1946,7 @@ const PLUS7 = (() => {
     return `<h4>Netz</h4><div style="background:#050505;border:1px solid #222;border-radius:4px;padding:4px;overflow:hidden"><svg viewBox="0 0 ${W} ${H}" width="100%" style="display:block;max-width:${W}px;font-family:inherit" role="img" aria-label="Netz von ${zn}">${linien}${knoten}${mittelpunkt}</svg></div>
       <div class="mut" style="font-size:11px;margin-top:3px">${leg} · Tippen öffnet die Firma</div>`;
   }
-  /* ---------- Firmen außerhalb des Scanners (SpaceX, HypoVereinsbank, Bosch …): live aus Wikidata ----------
+  /* ---------- Firmen außerhalb des Scanners (HypoVereinsbank, Bosch …): live aus Wikidata ----------
      Nur auf ausdrückliche Suche hin; Wikidata (gemeinnützig) sieht dabei den Firmennamen, nie Depotdaten. */
   const privat = {};
   async function sparql(q){
@@ -2222,7 +2222,7 @@ const PLUS7 = (() => {
       <div class="mut" style="margin-top:8px">Weiter: <a data-vt="GURU">Superinvestoren</a> · <a data-vt="EQS">Screener</a> · <a data-vt="MEIN">Mein Netz</a> · <a data-vt="HILFE">Hilfe</a></div>`;
   }
   const HILFE = () => `<div class="w" style="font-size:15px"><b>So geht's</b></div><div style="white-space:normal;color:#ddd">Ticker oder Name eintippen (Vorschläge erscheinen), optional eine Funktion dahinter, dann Enter.</div>
-    <div class="cols"><div><h4>Je Aktie</h4><table>${[["MA","Überblick: Kennzahlen, Chart, Termine, Netz"],["MA FA","Finanzen über 10 Jahre"],["MA GP","Großer Kurs-Chart"],["MA HDS","Wem gehört die Firma? + Insidergeschäfte"],["APPLE REL","Mutter, Töchter, Beteiligungen"],["AIRBUS SPLC","Kunden und Lieferanten"],["SAP.DE RV","Vergleich mit der Branche"],["MSFT GURU","Welche Superinvestoren halten sie?"],["SPACEX","Firmen außerhalb des Scanners (Wikidata)"]].map(([c,t])=>`<tr><td><a data-vt="${c}">${c}</a></td><td class="mut" style="text-align:left;white-space:normal">${t}</td></tr>`).join("")}</table></div>
+    <div class="cols"><div><h4>Je Aktie</h4><table>${[["MA","Überblick: Kennzahlen, Chart, Termine, Netz"],["MA FA","Finanzen über 10 Jahre"],["MA GP","Großer Kurs-Chart"],["MA HDS","Wem gehört die Firma? + Insidergeschäfte"],["APPLE REL","Mutter, Töchter, Beteiligungen"],["AIRBUS SPLC","Kunden und Lieferanten"],["SAP.DE RV","Vergleich mit der Branche"],["MSFT GURU","Welche Superinvestoren halten sie?"],["BOSCH","Firmen außerhalb des Scanners (Wikidata)"]].map(([c,t])=>`<tr><td><a data-vt="${c}">${c}</a></td><td class="mut" style="text-align:left;white-space:normal">${t}</td></tr>`).join("")}</table></div>
     <div><h4>Markt</h4><table>${[["TOP","Marktüberblick"],["EQS MOAT>70 MONO>60","Screener"],["COMP MA V AXP","Firmen nebeneinander"],["KETTE TSMC","Alle Lieferketten – wer beliefert wen?"],["GURU","Was Buffett & Co. kaufen (50 Fonds)"],["INS","Wo Vorstände selbst gekauft haben"],["WHO BERKSHIRE","Wo ist ein Investor drin?"],["MEIN","Großaktionäre, Lieferketten, Superinvestoren in deinem Depot"]].map(([c,t])=>`<tr><td><a data-vt="${c}">${c}</a></td><td class="mut" style="text-align:left;white-space:normal">${t}</td></tr>`).join("")}</table>
     <h4>Tastatur</h4><div class="mut" style="white-space:normal"><b class="w">/</b> Eingabe · <b class="w">1–8</b> Funktionen der aktuellen Aktie · <b class="w">↑ ↓</b> Vorschläge · <b class="w">Tab</b> übernehmen · <b class="w">Esc</b> schließen</div></div></div>`;
 
@@ -2279,7 +2279,7 @@ const PLUS7 = (() => {
       out.innerHTML = `<div class="mut">Nicht im Scanner – suche „${esc(rest)}“ bei Wikidata … (dauert beim ersten Mal ein paar Sekunden)</div>`;
       try{ s = await wdLaden(rest); }catch(e){ out.innerHTML = `<div class="down">Wikidata gerade nicht erreichbar.</div>`; return; }
     }
-    if(!s){ out.innerHTML = `<div class="down">Nicht gefunden: ${esc(rest)}</div><div class="mut">Ticker (z. B. MA, SAP.DE) oder Name (z. B. Mastercard, SpaceX). <a data-vt="HILFE">HILFE</a></div>`; return; }
+    if(!s){ out.innerHTML = `<div class="down">Nicht gefunden: ${esc(rest)}</div><div class="mut">Ticker (z. B. MA, SAP.DE) oder Name (z. B. Mastercard, SpaceX, Bosch). <a data-vt="HILFE">HILFE</a></div>`; return; }
     if(s.privat && !["DES","HDS","REL","SPLC"].includes(f)) f = "REL";
     f = f || "DES"; aktuell = {t: s.t, f};
     out.innerHTML = `<div class="mut">lädt …</div>`;

@@ -229,6 +229,7 @@ const PLUS = (() => {
     if(typeof PLUS3!=="undefined" && P.pf) PLUS3.afterLoad();
     const v = view(); if(["depot","termine","chancen","dividenden","datencheck"].includes(v) || (typeof PLUS3!=="undefined" && PLUS3.DEPOT_VIEWS.includes(v))) render();
     if(P.depot) liveKurse();
+    if(P.pf?.eingang?.priv) eingangPruefen();
   }
 
   // ---------- Live-Kurse: Lang & Schwarz über den eigenen Cloudflare-Worker (wie getquin, ohne GitHub-Umweg)
@@ -617,6 +618,7 @@ const PLUS = (() => {
     const dtK = d => d ? d.split("-").reverse().join(".") : "";
     $("#main").innerHTML = `${marktStrip()}
     ${P.err?`<div class="err">${esc(P.err)}</div>`:""}
+    ${egBanner()}
     ${stale?`<div class="notif">⏳ Änderungen gespeichert, die Werte werden gerade neu berechnet.</div>`:""}
     ${!L.length?`<div class="box" style="margin-top:12px"><h3>Noch leer</h3><p>Füge Positionen hinzu oder importiere die CSV-Datei deines Brokers.</p></div>`:""}
     ${S?`<div class="box dsum">
@@ -646,6 +648,7 @@ const PLUS = (() => {
     <div class="dtools">
       <button class="btn" id="d-add">+ Position</button>
       <button class="btn ghost" id="d-bar">💶 Bargeld</button>
+      <button class="btn ghost" id="d-eg">🔄 getquin</button>
       <button class="btn ghost" id="d-csv">CSV importieren</button>
       <button class="btn ghost" id="d-alarm">Kursalarme</button>
       <button class="btn ghost" id="d-set">Benachrichtigungen</button>
@@ -669,7 +672,7 @@ const PLUS = (() => {
     document.querySelectorAll(".seg a[data-v]").forEach(a=>a.onclick=()=>{ P.vtab=a.dataset.v; renderDepot(); });
     document.querySelectorAll(".prow").forEach(r=>r.onclick=()=>editPos(r.dataset.pid));
     $("#bar-o")&&($("#bar-o").onclick=barSheet);
-    $("#d-bar").onclick=barSheet; $("#d-add").onclick=()=>editPos(null); $("#d-csv").onclick=csvImport; $("#d-alarm").onclick=()=>alarmSheet();
+    $("#d-bar").onclick=barSheet; $("#d-eg").onclick=eingangSheet; $("#eg-o")&&($("#eg-o").onclick=eingangSheet); $("#d-add").onclick=()=>editPos(null); $("#d-csv").onclick=csvImport; $("#d-alarm").onclick=()=>alarmSheet();
     $("#d-set").onclick=()=>{ location.hash = "mitteilungen"; }; $("#d-pair").onclick=pair; $("#d-scan")&&($("#d-scan").onclick=()=>scanNow(false));
   }
 
@@ -723,6 +726,7 @@ const PLUS = (() => {
         if(betrag == null) return toast("Bitte den Betrag als Zahl eintragen (z. B. 1.234,56).");
         const vorher = alt[id] || {};
         neu[id] = {name: name || "Konto", betrag: r2(betrag)};
+        if(vorher.gq) neu[id].gq = vorher.gq;   // Verbindung zum getquin-Konto behalten
         if(zins != null) neu[id].zins = zins;
         neu[id].stand = vorher.betrag === neu[id].betrag && vorher.stand ? vorher.stand : new Date().toISOString();
       }
@@ -730,6 +734,157 @@ const PLUS = (() => {
       $("#bk-save").disabled = true;
       if(await save("Bargeld geändert", true)){ closeDetail(); renderDepot(); } else $("#bk-save").disabled = false;
     };
+  }
+
+  /* ---------- getquin-Abgleich ----------
+     Ein geplanter Claude-Lauf liest einmal am Tag getquin (Käufe/Verkäufe der letzten 21 Tage + Kontostände) und legt
+     sie mit dem öffentlichen Schlüssel depot/eingang_pub.json verschlüsselt in depot/eingang.enc ab (eingang.py).
+     Den privaten Schlüssel gibt es nur im verschlüsselten Depot (pf.eingang.priv). Übernommen wird hier auf dem Gerät:
+     nach Bestätigung, oder ohne Nachfrage, wenn „automatisch“ eingeschaltet ist. Käufe vor dem Einrichten-Tag zählen nicht. */
+  const RSA = {name:"RSA-OAEP", hash:"SHA-256"};
+  const heuteL = () => new Date().toLocaleDateString("sv-SE");
+  const dtT = d => String(d||"").split("-").reverse().slice(0,2).join(".")+".";
+  const stkF2 = x => new Intl.NumberFormat("de-DE", {maximumFractionDigits:6}).format(x);
+  async function eingangEinrichten(){
+    const kp = await crypto.subtle.generateKey(Object.assign({modulusLength:3072, publicExponent:new Uint8Array([1,0,1])}, RSA), true, ["encrypt","decrypt"]);
+    const priv = await crypto.subtle.exportKey("jwk", kp.privateKey), pub = await crypto.subtle.exportKey("jwk", kp.publicKey);
+    const alt = await ghFile("depot/eingang_pub.json").catch(()=>({status:0}));
+    const body = {message:"Depot aktualisiert", content:b64e(new TextEncoder().encode(JSON.stringify({kty:pub.kty, alg:"RSA-OAEP-256", n:pub.n, e:pub.e})))};
+    if(alt.status===200) body.sha = alt.sha;
+    const r = await gh("PUT", "/contents/depot/eingang_pub.json", body);
+    if(r.status>=300){ toast("Einrichten fehlgeschlagen ("+r.status+")"); return false; }
+    P.pf.eingang = Object.assign({}, P.pf.eingang||{}, {priv, ab: heuteL(), erledigt:[], ignoriert:[]});
+    return save("getquin eingerichtet", true);
+  }
+  async function eingangLesen(){
+    const G = P.pf?.eingang; if(!G?.priv || !P.token) return null;
+    const f = await ghFile("depot/eingang.enc").catch(()=>({status:0})); if(f.status!==200) return null;
+    const d = JSON.parse(f.text);
+    const pk = await crypto.subtle.importKey("jwk", G.priv, RSA, false, ["decrypt"]);
+    const ak = await crypto.subtle.importKey("raw", await crypto.subtle.decrypt({name:"RSA-OAEP"}, pk, b64d(d.k)), "AES-GCM", false, ["decrypt"]);
+    const X = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:"AES-GCM", iv:b64d(d.iv)}, ak, b64d(d.ct))));
+    delete X.pad; return X;
+  }
+  // Welche Position gehört zu einer getquin-Buchung? ISIN (bei Krypto der Ticker) + möglichst derselbe Broker
+  const egIsin = p => String(p.isin || (P.depot?.positionen||[]).find(z=>z.id===p.id)?.isin || "").toUpperCase();
+  const egPasst = (p, t) => p.manuell==null && (t.isin ? egIsin(p) === t.isin
+    : !!t.ticker && [t.ticker+"-EUR", t.ticker+"-USD", t.ticker].map(x=>String(x).toUpperCase()).includes(String(p.t||"").toUpperCase()));
+  function egBroker(konto){
+    const k = String(konto||"").toLowerCase(), alle = [...new Set((P.pf.positionen||[]).map(p=>p.broker).filter(Boolean))];
+    return alle.find(b => { const x = b.toLowerCase(); return k.includes(x) || x.includes(k.split(/\s+/)[0]); }) || konto || undefined;
+  }
+  function egPos(t, br){
+    const K = (P.pf.positionen||[]).filter(p => egPasst(p, t));
+    return K.find(p => String(p.broker||"").toLowerCase() === String(br||"").toLowerCase()) || K[0] || null;
+  }
+  function egPlan(X){
+    const G = P.pf.eingang, weg = new Set([...(G.erledigt||[]), ...(G.ignoriert||[])]);
+    const sp = new Set((P.pf.sparplaene||[]).filter(s=>s.aktiv!==false).map(s=>s.pos));
+    const gruppen = new Map();
+    for(const t of (X.tx||[]).filter(t => t.d >= G.ab && !weg.has(t.id))){
+      const br = egBroker(t.konto), p = egPos(t, br), key = (p ? p.id : "neu:"+(t.isin||t.ticker)+":"+br) + ":" + t.art;
+      if(!gruppen.has(key)) gruppen.set(key, {key, p, br, art:t.art, name: p?.name || t.name || t.ticker || t.isin, tx:[], sparplan: !!(p && t.art==="kauf" && sp.has(p.id))});
+      gruppen.get(key).tx.push(t);
+    }
+    const B = P.pf.bargeld || {}, ign = new Set(G.ignorKonten||[]);
+    const konten = (X.konten||[]).filter(k => !ign.has(k.id) && (!k.cur || k.cur==="EUR")).map(k => {
+      const id = Object.keys(B).find(i => B[i].gq === k.id);
+      return {k, id, alt: id ? B[id].betrag : null};
+    }).filter(x => x.id ? Math.abs(x.alt - x.k.betrag) >= 0.005 : x.k.betrag !== 0);
+    const vonHand = konten.some(x=>!x.id) ? Object.entries(B).filter(([,k]) => !k.gq).map(([id,k]) => Object.assign({id}, k)) : [];
+    return {gruppen: [...gruppen.values()], konten, vonHand};
+  }
+  function egBuchen(t){
+    const br = egBroker(t.konto); let p = egPos(t, br);
+    const eur = !t.cur || t.cur === "EUR", g = eur ? (t.geb||0) : 0;
+    if(t.art === "kauf"){
+      if(!p){ p = {id:uid(), name:t.name || t.ticker || t.isin, broker:br, stk:0}; if(t.isin) p.isin = t.isin; else p.t = String(t.ticker).toUpperCase()+"-EUR";
+        P.pf.positionen = (P.pf.positionen||[]).concat(p); }
+      const alt = p.stk || 0, n = alt + t.stk;
+      if(eur && (p.ek != null || alt === 0)) p.ek = Math.round((alt*(p.ek||0) + t.stk*t.kurs + g) / n * 10000) / 10000;
+      p.stk = Math.round(n*1e6)/1e6;
+    } else {
+      if(!p) return false;
+      p.stk = Math.round(Math.max(0, (p.stk||0) - t.stk)*1e6)/1e6;
+      if(p.stk <= 1e-9){ P.pf.positionen = P.pf.positionen.filter(x => x !== p); return true; }
+    }
+    p.kaeufe = (p.kaeufe||[]).concat({d:t.d, art:t.art, stk:t.stk, kurs: eur ? Math.round(t.kurs*10000)/10000 : null, geb: g || undefined, q:"getquin"}).slice(-300);
+    return true;
+  }
+  // gruppen/konten: was übernommen wird; rest: was ausgeblendet wird (nicht angehakt)
+  function egAnwenden(gruppen, konten, rest, restKonten, vonHandWeg){
+    const G = P.pf.eingang; let n = 0;
+    for(const t of gruppen.flatMap(g=>g.tx).sort((a,b)=>a.d<b.d?-1:a.d>b.d?1:0)){ if(egBuchen(t)) n++; G.erledigt = (G.erledigt||[]).concat(t.id); }
+    G.ignoriert = (G.ignoriert||[]).concat(rest.flatMap(g=>g.tx.map(t=>t.id))).slice(-3000);
+    G.erledigt = G.erledigt.slice(-3000);
+    if(konten.length || vonHandWeg.length){ const B = P.pf.bargeld = P.pf.bargeld || {};
+      for(const id of vonHandWeg) delete B[id];
+      for(const x of konten){ const id = x.id || "gq"+x.k.id; B[id] = Object.assign({}, B[id]||{}, {name: B[id]?.name || x.k.name || "Konto", betrag: x.k.betrag, gq: x.k.id, stand: new Date().toISOString()}); } }
+    if(restKonten.length) G.ignorKonten = [...new Set((G.ignorKonten||[]).concat(restKonten.map(x=>x.k.id)))];
+    return n;
+  }
+  async function eingangPruefen(){
+    if(!P.pf?.eingang?.priv || P.egLaeuft) return;
+    P.egLaeuft = true;
+    try{
+      const X = await eingangLesen(); if(!X) return;
+      P.eg = {X, plan: egPlan(X)};
+      const pl = P.eg.plan;
+      if(P.pf.eingang.auto && (pl.gruppen.length || pl.konten.length)){
+        const gr = pl.gruppen.filter(g => !g.sparplan);
+        const n = egAnwenden(gr, pl.konten, [], [], []);
+        if(await save("getquin übernommen", false)){ toast(`🔄 getquin: ${n} Buchung(en)${pl.konten.length?` und ${pl.konten.length} Kontostand/-stände`:""} übernommen`, 5000); P.eg.plan = egPlan(X); }
+      }
+      if(view()==="depot") renderDepot();
+    }catch(e){ P.eg = {fehler: e.name==="OperationError" ? "Schlüssel passt nicht – bitte unter 🔄 getquin neu einrichten." : e.message}; }
+    finally{ P.egLaeuft = false; }
+  }
+  function egBanner(){
+    const pl = P.eg?.plan; if(!pl) return P.eg?.fehler ? `<div class="notif" id="eg-o" style="cursor:pointer;white-space:normal">⚠ getquin-Abgleich: ${esc(P.eg.fehler)}</div>` : "";
+    const n = pl.gruppen.reduce((a,g)=>a+g.tx.length,0), k = pl.konten.length;
+    return n || k ? `<div class="notif" id="eg-o" style="cursor:pointer;white-space:normal">📥 getquin: ${n?`${n} neue Käufe/Verkäufe`:""}${n&&k?" und ":""}${k?`${k} neue Kontostände`:""} – antippen zum Übernehmen ›</div>` : "";
+  }
+  function eingangSheet(){
+    const G = P.pf?.eingang;
+    if(!G?.priv){
+      sheet(head("🔄 getquin-Abgleich", "Käufe, Verkäufe und Bargeld automatisch aus getquin")+`
+        <div class="sub" style="white-space:normal">Einmal am Tag schaut Claude in deinem getquin nach (über die getquin-Verbindung bei Claude) und legt neue Käufe, Verkäufe und Kontostände <b>verschlüsselt</b> ab. Öffnen kann sie nur dein Depot hier. Du bekommst dann oben im Depot einen Hinweis und übernimmst alles mit einem Tipp – oder schaltest „automatisch übernehmen“ ein.<br><br>Käufe von vor heute zählen nicht (die hast du ja schon eingetragen).</div>
+        <div class="links"><button class="btn" id="eg-ein">Einrichten</button></div>`);
+      $("#eg-ein").onclick = async () => { $("#eg-ein").disabled = true; $("#eg-ein").textContent = "Schlüssel wird erzeugt …";
+        if(await eingangEinrichten()){ toast("✓ getquin-Abgleich eingerichtet"); eingangSheet(); } else $("#eg-ein").disabled = false; };
+      return;
+    }
+    const X = P.eg?.X, pl = P.eg?.plan || {gruppen:[], konten:[], vonHand:[]};
+    const zeile = (g, i) => { const s = g.tx.reduce((a,t)=>a+t.stk,0), eur = g.tx.every(t=>!t.cur||t.cur==="EUR");
+      const kurs = eur ? g.tx.reduce((a,t)=>a+t.stk*t.kurs,0)/s : null, geb = g.tx.reduce((a,t)=>a+(t.geb||0),0);
+      return `<label class="tg" style="align-items:flex-start"><input type="checkbox" data-g="${i}" ${g.sparplan?"":"checked"} style="margin-top:3px">
+        <span style="min-width:0"><b>${esc(g.name)}</b> <span class="sub">${esc(g.br||"")}</span><br>
+        <span class="sub" style="white-space:normal">${g.art==="kauf"?"Kauf":"Verkauf"}${g.tx.length>1?` (${g.tx.length}×, ${dtT(g.tx[0].d)}–${dtT(g.tx[g.tx.length-1].d)})`:` ${dtT(g.tx[0].d)}`}: ${stkF2(s)} Stück${kurs!=null?` × Ø ${F.n(kurs,2)} €`:` (Kurs in ${esc(g.tx[0].cur)} – Einstand bleibt)`}${geb?` + ${E(geb,2)} Gebühr`:""}
+        · ${g.p?`zu deiner Position (jetzt ${stkF2(g.p.stk||0)} Stück)`:(g.art==="kauf"?"<b>neue Position</b>":`<span style="color:var(--warn)">keine passende Position gefunden</span>`)}
+        ${g.sparplan?`<br><span style="color:var(--warn)">Für diese Position bucht schon dein Value-Finder-Sparplan – nur anhaken, wenn das kein Sparplan-Kauf war (oder den Sparplan pausieren).</span>`:""}</span></label>`; };
+    const kz = (x, i) => `<label class="tg"><input type="checkbox" data-k="${i}" checked> <span style="min-width:0">${esc(x.k.name||"Konto")}: <b>${E(x.k.betrag,2)}</b> <span class="sub">${x.id?`(bisher ${E(x.alt,2)})`:"(neu)"}</span></span></label>`;
+    sheet(head("🔄 getquin-Abgleich", X ? `Zuletzt von getquin geholt: ${F.dt(X.stand)}` : "Noch keine Daten – der erste Abgleich läuft morgens.")+`
+      ${pl.gruppen.length?`<div class="box"><h3>Neue Käufe und Verkäufe</h3><div class="form">${pl.gruppen.map(zeile).join("")}</div></div>`:""}
+      ${pl.konten.length?`<div class="box"><h3>💶 Kontostände</h3><div class="form">${pl.konten.map(kz).join("")}
+        ${pl.vonHand.length?`<label class="tg"><input type="checkbox" id="eg-vh" checked> <span class="sub" style="white-space:normal">Bisher von Hand eingetragenes Bargeld ersetzen (${pl.vonHand.map(k=>esc(k.name)+" "+E(k.betrag,2)).join(", ")}), damit nichts doppelt zählt</span></label>`:""}</div></div>`:""}
+      ${!pl.gruppen.length && !pl.konten.length ? `<div class="notif" style="white-space:normal">✓ Alles auf dem neuesten Stand${X?"":""}. Eingerichtet seit ${dtT(G.ab)}${G.ab.slice(0,4)}.</div>` : ""}
+      ${P.eg?.fehler?`<div class="err">${esc(P.eg.fehler)}</div>`:""}
+      <div class="form"><label class="tg"><input type="checkbox" id="eg-auto" ${G.auto?"checked":""}> Künftig automatisch übernehmen (ohne Nachfrage, Sparplan-Positionen ausgenommen)</label></div>
+      <div class="links">${pl.gruppen.length||pl.konten.length?`<button class="btn" id="eg-ok">Übernehmen</button>`:""}<button class="btn ghost" id="eg-neu">Schlüssel neu erzeugen</button></div>
+      <div class="sub" style="white-space:normal;margin-top:8px">Nicht angehakte Einträge werden ausgeblendet und kommen nicht wieder. Bargeld zählt wie gewohnt nicht zu Depotwert und Gewinn/Verlust.</div>`);
+    $("#eg-auto").onchange = async e => { G.auto = e.target.checked; await save("getquin Einstellung", true, true); };
+    $("#eg-neu").onclick = async () => { const b = $("#eg-neu"); if(b.dataset.sure!=="1"){ b.dataset.sure="1"; b.textContent="Wirklich? Der Abgleich startet dann ab heute neu"; return; }
+      b.disabled = true; if(await eingangEinrichten()){ P.eg = null; toast("✓ Neuer Schlüssel"); eingangSheet(); } else b.disabled = false; };
+    $("#eg-ok") && ($("#eg-ok").onclick = async () => {
+      const an = i => document.querySelector(`[data-g="${i}"]`)?.checked, ak = i => document.querySelector(`[data-k="${i}"]`)?.checked;
+      const gr = pl.gruppen.filter((g,i)=>an(i)), rest = pl.gruppen.filter((g,i)=>!an(i));
+      const ko = pl.konten.filter((x,i)=>ak(i)), restK = pl.konten.filter((x,i)=>!ak(i));
+      const vh = ko.length && $("#eg-vh")?.checked ? pl.vonHand.map(k=>k.id) : [];
+      $("#eg-ok").disabled = true;
+      const n = egAnwenden(gr, ko, rest, restK, vh);
+      if(await save("getquin übernommen", false)){ toast(`✓ ${n} Buchung(en)${ko.length?` und ${ko.length} Kontostand/-stände`:""} übernommen`); P.eg.plan = egPlan(P.eg.X); closeDetail(); renderDepot(); }
+      else $("#eg-ok").disabled = false;
+    });
   }
 
   /* ---------- Position bearbeiten ---------- */
