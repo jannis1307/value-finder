@@ -230,6 +230,10 @@ const PLUS = (() => {
     const v = view(); if(["depot","termine","chancen","dividenden","datencheck"].includes(v) || (typeof PLUS3!=="undefined" && PLUS3.DEPOT_VIEWS.includes(v))) render();
     if(P.depot) liveKurse();
     if(P.pf?.eingang?.priv) eingangPruefen();
+    else if(P.pf && P.token && !P.pf.eingang && !P.egAuto){   // einmalig von selbst einrichten – nur wenn noch kein Schlüssel veröffentlicht ist
+      P.egAuto = true;
+      ghFile("depot/eingang_pub.json").then(f => f.status===404 && eingangEinrichten(true)).catch(()=>{});
+    }
   }
 
   // ---------- Live-Kurse: Lang & Schwarz über den eigenen Cloudflare-Worker (wie getquin, ohne GitHub-Umweg)
@@ -745,7 +749,7 @@ const PLUS = (() => {
   const heuteL = () => new Date().toLocaleDateString("sv-SE");
   const dtT = d => String(d||"").split("-").reverse().slice(0,2).join(".")+".";
   const stkF2 = x => new Intl.NumberFormat("de-DE", {maximumFractionDigits:6}).format(x);
-  async function eingangEinrichten(){
+  async function eingangEinrichten(leise){
     const kp = await crypto.subtle.generateKey(Object.assign({modulusLength:3072, publicExponent:new Uint8Array([1,0,1])}, RSA), true, ["encrypt","decrypt"]);
     const priv = await crypto.subtle.exportKey("jwk", kp.privateKey), pub = await crypto.subtle.exportKey("jwk", kp.publicKey);
     const alt = await ghFile("depot/eingang_pub.json").catch(()=>({status:0}));
@@ -754,7 +758,7 @@ const PLUS = (() => {
     const r = await gh("PUT", "/contents/depot/eingang_pub.json", body);
     if(r.status>=300){ toast("Einrichten fehlgeschlagen ("+r.status+")"); return false; }
     P.pf.eingang = Object.assign({}, P.pf.eingang||{}, {priv, ab: heuteL(), erledigt:[], ignoriert:[]});
-    return save("getquin eingerichtet", true);
+    return save("getquin eingerichtet", true, leise);
   }
   async function eingangLesen(){
     const G = P.pf?.eingang; if(!G?.priv || !P.token) return null;
